@@ -77,7 +77,10 @@ jobs:
       - name: Build Go plugin
         run: |
           cd examples/go-rule
+          # Not `go mod tidy -diff`: go.sum is gitignored here, so -diff fails on a
+          # clean checkout. Tidy (which writes go.sum), then require go.mod unchanged.
           go mod tidy
+          git diff --exit-code -- go.mod || { echo "::error file=examples/go-rule/go.mod::go.mod is not tidy; run 'go mod tidy' in examples/go-rule and commit the result"; exit 1; }
           go build -buildmode=plugin -o require-tags.so
           shasum -a 256 require-tags.so > .terratidy-plugins.sha256
 

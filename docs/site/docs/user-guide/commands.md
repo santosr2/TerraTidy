@@ -814,6 +814,6 @@ terratidy version --format json-compact
 TerraTidy version 0.4.1
   Commit:      abc1234
   Build date:  2025-12-22
-  Go version:  go1.27.3
+  Go version:  go1.27.5
   Platform:    darwin/arm64
 ```

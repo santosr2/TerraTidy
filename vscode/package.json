@@ -140,12 +140,12 @@
 		"publish:pre": "vsce publish --pre-release"
 	},
 	"dependencies": {
-		"vscode-languageclient": "^11.0.0"
+		"vscode-languageclient": "^12.0.0"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "^2.4.9",
+		"@biomejs/biome": "^2.6.9",
 		"@types/mocha": "^10.0.10",
-		"@types/node": "^26.0.0",
+		"@types/node": "^26.6.11",
 		"@types/vscode": "^1.110.0",
 		"@vscode/test-cli": "~0.0.12",
 		"@vscode/test-electron": "^3.0.0",

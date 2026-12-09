@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/hashicorp/hcl/v2 v2.25.0
-	github.com/santosr2/TerraTidy v0.4.1
+	github.com/santosr2/TerraTidy v0.4.2
 )
 
 require (

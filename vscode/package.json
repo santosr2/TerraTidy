@@ -155,6 +155,7 @@
 		"typescript": "^7.0.2"
 	},
 	"overrides": {
+		"cross-spawn": "^7.1.1",
 		"diff": "^8.0.3",
 		"serialize-javascript": "^7.1.3"
 	}

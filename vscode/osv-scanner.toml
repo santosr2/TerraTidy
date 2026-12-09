@@ -10,12 +10,12 @@
 id = "GHSA-g3hv-75wg-m249"
 ignoreUntil = 2027-02-01T00:00:00Z
 reason = """\
-Only reachable with optimizationLevel >= 2; the default is 1 and no caller in \
-this tree (vscode-languageclient, @vscode/vsce, mocha, @vscode/test-cli, \
-test-exclude) sets it. The only shipped caller, vscode-languageclient, builds \
-patterns from our own LSP server's registrations, not user input. The fix is \
-a major with breaking API changes that no parent accepts yet (latest \
-vscode-languageclient still requires ^10)."""
+The shipped bundle resolves minimatch 11 (through vscode-languageclient), \
+outside the affected range. The 9.x and 10.x copies are reachable, since glob \
+forces optimizationLevel 2, but only from dev, test and packaging tooling \
+(mocha, @vscode/test-cli, test-exclude, @vscode/vsce), and every pattern they \
+match comes from this repo's own config, never from untrusted input. No \
+parent accepts the fixed major yet."""
 
 [[IgnoredVulns]]
 # glob: walk continues after AbortSignal cancellation, fixed in 14.0.2.
@@ -23,5 +23,36 @@ id = "GHSA-3g3m-2fjr-6pw4"
 ignoreUntil = 2027-02-01T00:00:00Z
 reason = """\
 Dev and test tooling only (mocha, @vscode/test-cli, test-exclude); nothing in \
-the shipped extension depends on glob, and none of these callers pass an \
+the shipped bundle depends on glob, and none of these callers pass an \
 AbortSignal. The fix is a major that no parent accepts yet."""
+
+[[IgnoredVulns]]
+# glob: an absolute `ignore` pattern is skipped when root/cwd is set, fixed in 14.0.6.
+id = "GHSA-c6wh-w8c3-cv3g"
+ignoreUntil = 2027-02-01T00:00:00Z
+reason = """\
+Dev and test tooling only. No caller passes an absolute ignore pattern: \
+@vscode/test-cli filters absolute patterns out before calling glob, mocha \
+passes none, and test-exclude passes c8's exclude list, which this repo does \
+not configure (the defaults are relative) and which is only read when coverage \
+runs with includeAll. The fix is a major that no parent accepts yet."""
+
+[[IgnoredVulns]]
+# glob: `ignore` patterns skip the braceExpandMax limit (expansion DoS), fixed in 14.0.6.
+id = "GHSA-qxr8-q827-836c"
+ignoreUntil = 2027-02-01T00:00:00Z
+reason = """\
+Dev and test tooling only. Ignore patterns come from this repo's own test \
+setup (@vscode/test-cli's --ignore, test-exclude's c8 defaults), so no \
+untrusted brace expression reaches glob. The fix is a major that no parent \
+accepts yet."""
+
+[[IgnoredVulns]]
+# minimatch: escape() output can match more or less than the literal, fixed in 11.0.8.
+id = "GHSA-c859-jr93-m5j4"
+ignoreUntil = 2027-02-01T00:00:00Z
+reason = """\
+Only reachable through minimatch.escape() or glob's re-export of it, and no \
+caller in this tree uses either; the escape() helpers in @vscode/vsce and \
+mocha are their own XML and HTML escapers. The shipped bundle resolves \
+minimatch 11, outside the affected range."""

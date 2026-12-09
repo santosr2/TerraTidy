@@ -206,7 +206,7 @@ TypeScript extension using Bun package manager and Biome linter/formatter.
 - **Settings**: 9 configuration options (executablePath, configPath, profile, engines.*, severityThreshold, trace.server)
 - **Assets**: CHANGELOG and LICENSE are symlinks from root (do not duplicate). `images/icon.png` is a real
   copy of `assets/vscode_icon.png` (a symlink escaping the extension root breaks packaging tools)
-- **VS Code engine**: ^1.110.0
+- **VS Code engine**: ^1.110.0, with `@types/vscode` pinned to the same version (raise both together)
 
 When adding a new setting, update these files:
 

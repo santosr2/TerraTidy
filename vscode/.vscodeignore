@@ -7,6 +7,7 @@ node_modules/**
 .gitignore
 biome.json
 osv-scanner.toml
+bun.lock
 **/tsconfig.json
 **/*.map
 **/*.ts

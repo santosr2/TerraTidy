@@ -39,6 +39,11 @@ updates:
       - vscode
     cooldown:
       default-days: 7
+    ignore:
+      # Pinned to the engines.vscode floor so the compiler rejects newer APIs, and
+      # vsce refuses to package types newer than that floor. Both move together, by
+      # hand, when the minimum VS Code version is raised.
+      - dependency-name: "@types/vscode"
 
   - package-ecosystem: docker
     directory: /

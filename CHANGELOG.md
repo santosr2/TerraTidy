@@ -5,6 +5,45 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.2] - 2026-12-09
+
+### Dependencies
+
+- **deps**: Bump zizmorcore/zizmor-action from 0.8.0 to 0.8.1 ([#366](https://github.com/santosr2/TerraTidy/pull/366)) by [@dependabot[bot]](https://github.com/dependabot[bot])
+- **deps**: Bump github.com/open-policy-agent/opa from 1.21.4 to 1.22.0 ([#365](https://github.com/santosr2/TerraTidy/pull/365)) by [@dependabot[bot]](https://github.com/dependabot[bot])
+- **deps**: Bump github.com/open-policy-agent/opa from 1.22.0 to 1.23.0 ([#392](https://github.com/santosr2/TerraTidy/pull/392)) by [@dependabot[bot]](https://github.com/dependabot[bot])
+- **deps-dev**: Bump @biomejs/biome from 2.6.4 to 2.6.9 in /vscode ([#394](https://github.com/santosr2/TerraTidy/pull/394)) by [@dependabot[bot]](https://github.com/dependabot[bot])
+- **deps-dev**: Bump @types/node from 26.6.6 to 26.6.11 in /vscode ([#393](https://github.com/santosr2/TerraTidy/pull/393)) by [@dependabot[bot]](https://github.com/dependabot[bot])
+- **deps**: Bump mkdocs-material from 9.8.0 to 9.8.2 in /docs/site ([#388](https://github.com/santosr2/TerraTidy/pull/388)) by [@dependabot[bot]](https://github.com/dependabot[bot])
+- **deps**: Bump pyyaml from 6.0.3 to 6.0.4 in /.github/requirements ([#387](https://github.com/santosr2/TerraTidy/pull/387)) by [@dependabot[bot]](https://github.com/dependabot[bot])
+- **deps**: Bump sigstore/cosign-installer from 4.1.2 to 4.1.4 ([#374](https://github.com/santosr2/TerraTidy/pull/374)) by [@dependabot[bot]](https://github.com/dependabot[bot])
+- **deps**: Bump alpine from 3.24.3 to 3.24.4 ([#367](https://github.com/santosr2/TerraTidy/pull/367)) by [@dependabot[bot]](https://github.com/dependabot[bot])
+- **deps**: Bump docker/login-action from 4.7.0 to 4.8.0 in the docker-actions group across 1 directory ([#372](https://github.com/santosr2/TerraTidy/pull/372)) by [@dependabot[bot]](https://github.com/dependabot[bot])
+- **deps**: Bump github.com/zclconf/go-cty from 1.19.0 to 1.20.0 ([#368](https://github.com/santosr2/TerraTidy/pull/368)) by [@dependabot[bot]](https://github.com/dependabot[bot])
+- **deps**: Bump pymdown-extensions from 12.3 to 13.1.2 in /docs/site ([#389](https://github.com/santosr2/TerraTidy/pull/389)) by [@dependabot[bot]](https://github.com/dependabot[bot])
+- **deps**: Bump vscode-languageclient from 11.0.0 to 12.0.0 in /vscode ([#395](https://github.com/santosr2/TerraTidy/pull/395)) by [@dependabot[bot]](https://github.com/dependabot[bot])
+- **deps**: Bump the codeql-action group across 1 directory with 3 updates ([#370](https://github.com/santosr2/TerraTidy/pull/370)) by [@dependabot[bot]](https://github.com/dependabot[bot])
+- **deps**: Bump amannn/action-semantic-pull-request from 6.1.1 to 6.1.4 ([#386](https://github.com/santosr2/TerraTidy/pull/386)) by [@dependabot[bot]](https://github.com/dependabot[bot])
+- **deps**: Bump filelock from 4.2.7 to 4.3.0 in /.github/requirements in the pip group across 1 directory ([#391](https://github.com/santosr2/TerraTidy/pull/391)) by [@dependabot[bot]](https://github.com/dependabot[bot])
+- **deps-dev**: Bump @vscode/vsce from 4.1.0 to 4.1.1 in /vscode ([#382](https://github.com/santosr2/TerraTidy/pull/382)) by [@dependabot[bot]](https://github.com/dependabot[bot])
+- **deps**: Bump actions/create-github-app-token from 3.3.0 to 3.4.0 ([#385](https://github.com/santosr2/TerraTidy/pull/385)) by [@dependabot[bot]](https://github.com/dependabot[bot])
+- **deps**: Clear npm advisories and pin @types/vscode to the floor ([#398](https://github.com/santosr2/TerraTidy/pull/398)) by [@santosr2](https://github.com/santosr2)
+- **deps**: Bump ossf/scorecard-action from 2.5.0 to 2.6.0 ([#401](https://github.com/santosr2/TerraTidy/pull/401)) by [@dependabot[bot]](https://github.com/dependabot[bot])
+- **deps**: Bump anchore/sbom-action/download-syft from 0.24.3 to 0.24.4 ([#402](https://github.com/santosr2/TerraTidy/pull/402)) by [@dependabot[bot]](https://github.com/dependabot[bot])
+- **deps**: Bump actions/dependency-review-action from 5.0.0 to 5.0.1 ([#399](https://github.com/santosr2/TerraTidy/pull/399)) by [@dependabot[bot]](https://github.com/dependabot[bot])
+- **deps**: Bump zizmorcore/zizmor-action from 0.8.1 to 0.9.2 ([#403](https://github.com/santosr2/TerraTidy/pull/403)) by [@dependabot[bot]](https://github.com/dependabot[bot])
+- **deps**: Bump actions/setup-go from 7.0.0 to 7.1.0 ([#400](https://github.com/santosr2/TerraTidy/pull/400)) by [@dependabot[bot]](https://github.com/dependabot[bot])
+
+### Fixed
+
+- **ci**: Bump go to 1.27.5 ([#396](https://github.com/santosr2/TerraTidy/pull/396)) by [@santosr2](https://github.com/santosr2)
+
+### Other
+
+- **examples**: Sync go-rule module and fail CI on drift ([#397](https://github.com/santosr2/TerraTidy/pull/397)) by [@santosr2](https://github.com/santosr2)
+- **examples**: Re-tidy go-rule module after go-cty 1.20 bump ([#404](https://github.com/santosr2/TerraTidy/pull/404)) by [@santosr2](https://github.com/santosr2)
+
+
 ## [0.4.1] - 2026-11-04
 
 ### CI/CD
@@ -662,6 +701,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - @santosr2 made their first contribution
 - @goreleaserbot made their first contribution
 
+[0.4.2]: https://github.com/santosr2/TerraTidy/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/santosr2/TerraTidy/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/santosr2/TerraTidy/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/santosr2/TerraTidy/compare/v0.2.0...v0.3.0

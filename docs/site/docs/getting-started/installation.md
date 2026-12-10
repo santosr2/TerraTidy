@@ -26,6 +26,9 @@ which is why there is no separate `brew tap` step. To install by short name, tru
 the tap first with `brew trust santosr2/tap`, which accepts everything it ships now
 and in future.
 
+The cask needs Homebrew 7.0.11 or newer. Homebrew updates itself before installing
+by default; if you have turned that off, run `brew update` first.
+
 ## Download Binary
 
 Download pre-built binaries from the [GitHub Releases](https://github.com/santosr2/TerraTidy/releases) page.

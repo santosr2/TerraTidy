@@ -159,9 +159,9 @@ homebrew_casks:
         # The released binaries are neither signed nor notarized, so without
         # clearing the quarantine attribute every macOS install reports the
         # binary as damaged.
-        install: |
-          if OS.mac?
-            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/terratidy"]
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/terratidy"]
           end
 
 # Multi-platform image built and pushed in one buildx step. dockers_v2 replaces

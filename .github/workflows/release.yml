@@ -156,9 +156,9 @@ jobs:
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser
-          # cosign v3.x (installed by cosign-installer) cannot verify goreleaser
-          # v2.15.0's sigstore bundle; v2.16.0's bundle verifies under cosign v3.
-          version: v2.16.0
+          # At least v2.19.0, the first with the cask install_steps hooks that
+          # .goreleaser.yml uses.
+          version: v2.20.5
           args: release --clean --release-notes RELEASE_NOTES.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -444,7 +444,13 @@ jobs:
       # --strict adds Homebrew's style checks; --online checks that the download
       # URLs and homepage resolve. The install above added the tap, which audit
       # needs before it will load the cask.
+      #
+      # --online also queries the GitHub API. Unauthenticated, that is 60 requests
+      # an hour per IP, and hosted macOS runners share IPs, so the limit is often
+      # spent by other jobs before this one starts.
       - name: Audit Homebrew cask
+        env:
+          HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
         run: brew audit --cask --strict --online santosr2/tap/terratidy
 
   # Every tag attaches the .vsix to the GitHub release. Only stable tags publish to

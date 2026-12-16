@@ -1594,9 +1594,8 @@ resource "aws_instance" "test2" {
 }
 
 // TestEngine_DiffCaptureReadError verifies that when Diff=true and the target
-// file is unreadable, the engine surfaces the "reading file for diff" error
-// branch from checkFile. Setup: a chmod-0 fixture makes os.ReadFile fail with
-// EACCES on the originalContent capture, before the per-pass loop ever runs.
+// file is unreadable, the engine surfaces the read error from checkFile. Setup:
+// a chmod-0 fixture makes os.ReadFile fail with EACCES on the first pass.
 // Skipped on Windows and when running as root, where mode-based access control
 // does not apply.
 func TestEngine_DiffCaptureReadError(t *testing.T) {
@@ -1617,8 +1616,8 @@ func TestEngine_DiffCaptureReadError(t *testing.T) {
 	engine := New(&Config{Diff: true, Rules: make(map[string]RuleConfig)})
 	_, err := engine.Run(context.Background(), []string{tmpFile})
 	require.Error(t, err, "expected error from unreadable file in Diff mode")
-	assert.Contains(t, err.Error(), "reading file for diff",
-		"error should be wrapped with the diff-capture context from checkFile")
+	assert.Contains(t, err.Error(), "reading file",
+		"error should be wrapped with context from checkFile")
 	// ErrorIs traverses %w wrapping; this catches regressions that drop the
 	// wrap and replace the cause with a fmt.Errorf("%v", ...) string.
 	assert.ErrorIs(t, err, fs.ErrPermission, "underlying cause should remain reachable via errors.Is")

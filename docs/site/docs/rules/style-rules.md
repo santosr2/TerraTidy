@@ -1281,8 +1281,8 @@ Each pass:
 5. If any fixes were applied, continues to the next pass
 
 The engine stops as soon as a pass applies no fixes (fixed point), so most files only need
-1-2 passes. There is no arbitrary pass cap: termination is driven by content stabilization,
-not by counting passes.
+1-2 passes. Termination is driven by content stabilization; the pass limit described below
+only catches rules that never let the content settle.
 
 **Cycle detection.** If a pass reads content whose hash matches a previously-seen pass, the
 engine concludes a rule's `Fix()` re-triggers its own finding (or two rules ping-pong the
@@ -1291,6 +1291,12 @@ error finding naming the last rule applied before the cycle was detected and sto
 fix passes for that file. Findings already accumulated from earlier passes are still
 returned alongside the `style.fix-loop` finding. This is a hard error (severity: error) —
 the affected file should be inspected and the offending rule reported as a bug.
+
+**Pass limit.** Two rules can also undo each other while leaving the file slightly longer every
+time, so no state ever repeats. A file that is still changing after 100 passes, plus one for
+each finding of the first pass, gets the same `style.fix-loop` error. It names the rules
+involved, and the file is restored to its original content. The list can include a rule that only
+tidies up after the conflicting ones, so disable them one at a time until the loop stops.
 
 When invoked via `terratidy fmt --all` (fix mode), a final HCL format pass runs after all style
 fixes have been applied, to restore equal-sign alignment that style rewrites can disrupt. See

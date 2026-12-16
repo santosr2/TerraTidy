@@ -740,3 +740,83 @@ resource "aws_instance" "test" {
 	assert.True(t, matches, "fix-loop message must name one of the cycling rules; got: %s",
 		loopFinding.Message)
 }
+
+// stubReplaceRule rewrites the first occurrence of from to to, and reports one
+// finding per occurrence.
+type stubReplaceRule struct {
+	name, from, to string
+}
+
+func (r *stubReplaceRule) Name() string        { return r.name }
+func (r *stubReplaceRule) Description() string { return "Rewrites one marker per pass" }
+
+func (r *stubReplaceRule) Check(ctx *sdk.Context, file *hcl.File) ([]sdk.Finding, error) {
+	findings := make([]sdk.Finding, strings.Count(string(file.Bytes), r.from))
+	for i := range findings {
+		findings[i] = sdk.Finding{Rule: r.name, File: ctx.File, Severity: sdk.SeverityWarning}
+	}
+	return findings, nil
+}
+
+func (r *stubReplaceRule) Fix(_ *sdk.Context, file *hcl.File) (*sdk.FixResult, error) {
+	return rules.WholeFileEdit(file.Bytes, []byte(strings.Replace(string(file.Bytes), r.from, r.to, 1))), nil
+}
+
+func findFixLoop(findings []sdk.Finding) *sdk.Finding {
+	for i := range findings {
+		if findings[i].Rule == "style.fix-loop" {
+			return &findings[i]
+		}
+	}
+	return nil
+}
+
+// TestCheckFile_FixLoopGuard_StopsGrowingCycle covers two rules that undo each
+// other while leaving the file longer after every lap. No state ever repeats,
+// so hashing cannot see the cycle and only the pass limit ends it.
+func TestCheckFile_FixLoopGuard_StopsGrowingCycle(t *testing.T) {
+	const content = "# PING_A\n"
+
+	for _, cfg := range []Config{{Fix: true}, {Diff: true}, {Fix: true, Diff: true}} {
+		t.Run(fmt.Sprintf("fix=%t diff=%t", cfg.Fix, cfg.Diff), func(t *testing.T) {
+			tmpFile := filepath.Join(t.TempDir(), "growing.tf")
+			require.NoError(t, os.WriteFile(tmpFile, []byte(content), 0o600))
+
+			engine := New(
+				&cfg,
+				&stubReplaceRule{name: "test.a-to-b", from: "PING_A", to: "PING_B"},
+				&stubReplaceRule{name: "test.b-to-a", from: "PING_B", to: "PING_A x"},
+			)
+			findings, err := engine.Run(context.Background(), []string{tmpFile})
+			require.NoError(t, err)
+
+			loop := findFixLoop(findings)
+			require.NotNil(t, loop)
+			assert.Equal(t, sdk.SeverityError, loop.Severity)
+			assert.Contains(t, loop.Message, "test.a-to-b")
+			assert.Contains(t, loop.Message, "test.b-to-a")
+
+			got, err := os.ReadFile(tmpFile)
+			require.NoError(t, err)
+			assert.Equal(t, content, string(got), "an aborted run must leave the original file")
+		})
+	}
+}
+
+// TestCheckFile_FixLoopGuard_AllowsOneFixPerPass pins that the pass limit grows
+// with the number of findings: a fixer that repairs one finding per pass must
+// be able to finish however many there are.
+func TestCheckFile_FixLoopGuard_AllowsOneFixPerPass(t *testing.T) {
+	const markers = minFixPasses + 50
+	tmpFile := filepath.Join(t.TempDir(), "many.tf")
+	require.NoError(t, os.WriteFile(tmpFile, []byte(strings.Repeat("# TODO_A\n", markers)), 0o644))
+
+	engine := New(&Config{Fix: true}, &stubReplaceRule{name: "test.one-at-a-time", from: "TODO_A", to: "DONE"})
+	findings, err := engine.Run(context.Background(), []string{tmpFile})
+	require.NoError(t, err)
+	assert.Nil(t, findFixLoop(findings))
+
+	got, err := os.ReadFile(tmpFile)
+	require.NoError(t, err)
+	assert.Equal(t, markers, strings.Count(string(got), "DONE"))
+}

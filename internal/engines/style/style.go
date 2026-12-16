@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 
 	"github.com/hashicorp/hcl/v2"
@@ -125,6 +126,12 @@ func (e *Engine) Run(ctx context.Context, files []string) ([]sdk.Finding, error)
 	return allFindings, nil
 }
 
+// minFixPasses is how many fix passes every file gets before the engine gives
+// up on it. Each finding of the first pass adds one more, so a fixer that
+// repairs a single finding per pass can still finish. Built-in rules settle in
+// a handful of passes.
+const minFixPasses = 100
+
 // checkFile checks a single file against all enabled rules
 func (e *Engine) checkFile(path string) ([]sdk.Finding, error) {
 	// Create context for rule execution
@@ -143,16 +150,10 @@ func (e *Engine) checkFile(path string) ([]sdk.Finding, error) {
 		mode = info.Mode().Perm()
 	}
 
-	// Capture original content before any fixes for diff generation
-	// When Diff=true, we capture content regardless of Fix flag to support preview mode
+	// The file as the first pass reads it, before any fix lands. The diff, the
+	// preview restore, and an aborted fix loop all go back to it. It is a copy
+	// because rules, plugins included, get the live bytes through hcl.File.
 	var originalContent []byte
-	if e.config.Diff {
-		var err error
-		originalContent, err = os.ReadFile(path)
-		if err != nil {
-			return nil, fmt.Errorf("reading file for diff: %w", err)
-		}
-	}
 
 	var allFindings []sdk.Finding
 	var suppressions []annotations.Suppression
@@ -163,8 +164,12 @@ func (e *Engine) checkFile(path string) ([]sdk.Finding, error) {
 	// two rules ping-ponging the same content. Aborting on the cycle is the
 	// right behavior: we emit a style.fix-loop error finding instead of either
 	// silently truncating (the old 10-pass cap) or looping forever.
+	//
+	// A cycle that leaves the file a little longer every lap never repeats a
+	// hash. passLimit ends those.
 	seenHashes := make(map[[sha256.Size]byte]struct{})
-	var lastAppliedRules []string
+	var appliedByPass [][]string
+	var passLimit int
 
 	for pass := 0; ; pass++ {
 		// Always read fresh content for each pass
@@ -177,8 +182,8 @@ func (e *Engine) checkFile(path string) ([]sdk.Finding, error) {
 		if _, seen := seenHashes[contentHash]; seen {
 			// The hash check runs before applying a fix this pass, so a repeat
 			// implies that at least one prior pass applied a fix — therefore
-			// lastAppliedRules is always populated when this branch fires.
-			allFindings = append(allFindings, hashCycleFixLoopFinding(path, lastAppliedRules))
+			// appliedByPass is never empty when this branch fires.
+			allFindings = append(allFindings, hashCycleFixLoopFinding(path, appliedByPass[len(appliedByPass)-1]))
 			break
 		}
 		seenHashes[contentHash] = struct{}{}
@@ -186,6 +191,7 @@ func (e *Engine) checkFile(path string) ([]sdk.Finding, error) {
 		// Parse suppression annotations on first pass
 		if pass == 0 {
 			suppressions = annotations.Parse(content)
+			originalContent = bytes.Clone(content)
 		}
 
 		// Create fresh parser for each pass to avoid cached results.
@@ -227,6 +233,7 @@ func (e *Engine) checkFile(path string) ([]sdk.Finding, error) {
 		if pass == 0 {
 			// Filter out suppressed findings based on annotations
 			allFindings = annotations.FilterFindings(findings, suppressions)
+			passLimit = minFixPasses + len(findings)
 		}
 
 		// In fix mode or diff preview mode, apply fixes and potentially loop for another pass
@@ -239,8 +246,14 @@ func (e *Engine) checkFile(path string) ([]sdk.Finding, error) {
 
 			// If we applied any fixes, loop again to catch any new issues.
 			if len(appliedRules) > 0 {
-				lastAppliedRules = appliedRules
-				continue
+				appliedByPass = append(appliedByPass, appliedRules)
+				if len(appliedByPass) < passLimit {
+					continue
+				}
+				if err := e.restoreFile(path, originalContent, mode); err != nil {
+					return nil, err
+				}
+				return append(allFindings, passLimitFixLoopFinding(path, appliedByPass)), nil
 			}
 
 			// applyFixes produced no edits despite Fixable findings being
@@ -256,7 +269,7 @@ func (e *Engine) checkFile(path string) ([]sdk.Finding, error) {
 	}
 
 	// Generate diff if requested (works in both fix mode and preview mode)
-	if e.config.Diff && originalContent != nil {
+	if e.config.Diff {
 		// In preview mode (Diff=true, Fix=false), always restore the original content
 		// even if diff generation fails - the preview contract guarantees no file changes
 		if !e.config.Fix {
@@ -353,6 +366,26 @@ func hashCycleFixLoopFinding(path string, lastAppliedRules []string) sdk.Finding
 				"These are the rules applied in the last pass before the cycle was detected. "+
 				"Aborting to avoid an infinite fix loop.",
 			lastAppliedRules,
+		),
+		File:     path,
+		Severity: sdk.SeverityError,
+	}
+}
+
+// passLimitFixLoopFinding builds the fix-loop finding emitted when a file is
+// still being changed at the pass limit. It names the rules of the last few
+// passes: those are the ones that keep undoing each other, while the rules that
+// only did useful work early on have dropped out by then.
+func passLimitFixLoopFinding(path string, appliedByPass [][]string) sdk.Finding {
+	looping := slices.Concat(appliedByPass[len(appliedByPass)-minFixPasses/2:]...)
+	slices.Sort(looping)
+	return sdk.Finding{
+		Rule: "style.fix-loop",
+		Message: fmt.Sprintf(
+			"fix loop detected: %v kept changing the file for %d passes without settling, "+
+				"so it was restored to its original content. "+
+				"Disable these rules one at a time under engines.style.rules until the loop stops.",
+			slices.Compact(looping), len(appliedByPass),
 		),
 		File:     path,
 		Severity: sdk.SeverityError,
@@ -594,6 +627,17 @@ func (e *Engine) writeFixed(path string, content []byte, mode os.FileMode, appli
 		return nil, fmt.Errorf("restoring mode after fixes for %v: %w", applied, err)
 	}
 	return applied, nil
+}
+
+// restoreFile puts back the content a file had before the engine fixed it.
+func (e *Engine) restoreFile(path string, content []byte, mode os.FileMode) error {
+	if err := e.writeFn(path, content, mode); err != nil {
+		return fmt.Errorf("restoring file after a fix loop: %w", err)
+	}
+	if err := os.Chmod(path, mode); err != nil {
+		return fmt.Errorf("restoring mode after a fix loop: %w", err)
+	}
+	return nil
 }
 
 // Fixer returns the rule registered under the given name as an sdk.Fixer, or

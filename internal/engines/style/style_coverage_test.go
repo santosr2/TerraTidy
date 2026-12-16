@@ -421,7 +421,7 @@ resource "aws_instance" "y" {
 
 // TestDiffPreviewMode_GeneratesDiffWithoutModifyingFile verifies that Diff=true with Fix=false
 // (preview mode) generates a diff finding showing what would change, but does NOT modify the
-// original file. This exercises the capture-fix-restore logic in checkFile.
+// original file.
 func TestDiffPreviewMode_GeneratesDiffWithoutModifyingFile(t *testing.T) {
 	dir := t.TempDir()
 	// Missing blank line between blocks - will trigger a fixable finding

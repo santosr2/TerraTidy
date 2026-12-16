@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclparse"
@@ -1557,11 +1558,70 @@ resource "aws_instance" "test2" {
 		"style fix must preserve original file mode after writing fixed content")
 }
 
-// TestEngine_PreservesFileMode_OnDiffPreviewRestore verifies that diff preview
-// mode (Diff=true, Fix=false) restores the file to its original content AND
-// preserves the original permission mode after applying-then-restoring.
+// TestCheckFile_Preview_NeverTouchesTheFile verifies that Diff without Fix works
+// on a copy. The modification time gives away a write even when the content is
+// put back afterwards.
+func TestCheckFile_Preview_NeverTouchesTheFile(t *testing.T) {
+	const content = "provider \"aws\" {\n  region = \"x\"\n}\n\nterraform {\n  required_version = \">= 1.0\"\n}\n"
+
+	tests := []struct {
+		name     string
+		plugins  []sdk.Rule
+		wantRule string
+	}{
+		{name: "built-in fix", wantRule: "style.diff"},
+		{
+			name:     "fix that breaks the syntax",
+			plugins:  []sdk.Rule{&stubReplaceRule{name: "test.break", from: "region = ", to: "region "}},
+			wantRule: "style.parse-error",
+		},
+		{
+			name:     "fix that never settles",
+			plugins:  []sdk.Rule{&stubReplaceRule{name: "test.grow", from: "region", to: "region_"}},
+			wantRule: "style.fix-loop",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tempRoot := t.TempDir()
+			t.Setenv("TMPDIR", tempRoot)
+			t.Setenv("TMP", tempRoot)
+
+			tmpFile := filepath.Join(t.TempDir(), "main.tf")
+			require.NoError(t, os.WriteFile(tmpFile, []byte(content), 0o644))
+			written := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+			require.NoError(t, os.Chtimes(tmpFile, written, written))
+
+			findings, err := New(&Config{Diff: true}, tt.plugins...).Run(context.Background(), []string{tmpFile})
+			require.NoError(t, err)
+
+			got, err := os.ReadFile(tmpFile)
+			require.NoError(t, err)
+			assert.Equal(t, content, string(got))
+			info, err := os.Stat(tmpFile)
+			require.NoError(t, err)
+			assert.True(t, info.ModTime().Equal(written), "the file was written at %s", info.ModTime())
+
+			leftovers, err := os.ReadDir(tempRoot)
+			require.NoError(t, err)
+			assert.Empty(t, leftovers, "the copy must be removed")
+
+			var rulesSeen []string
+			for i := range findings {
+				rulesSeen = append(rulesSeen, findings[i].Rule)
+				assert.Equal(t, tmpFile, findings[i].File, "findings must name the original file")
+				assert.NotContains(t, findings[i].Message, "terratidy-preview", "messages must not name the copy")
+			}
+			assert.Contains(t, rulesSeen, tt.wantRule)
+		})
+	}
+}
+
+// TestEngine_DiffPreview_KeepsFileMode verifies that diff preview mode
+// (Diff=true, Fix=false) leaves the file's content and permission mode alone.
 // Skipped on Windows.
-func TestEngine_PreservesFileMode_OnDiffPreviewRestore(t *testing.T) {
+func TestEngine_DiffPreview_KeepsFileMode(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Unix-style file permissions don't apply on Windows")
 	}
@@ -1590,7 +1650,7 @@ resource "aws_instance" "test2" {
 	info, err := os.Stat(tmpFile)
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o755), info.Mode().Perm(),
-		"diff preview restore must preserve original file mode")
+		"diff preview must not change the file mode")
 }
 
 // TestEngine_DiffCaptureReadError verifies that when Diff=true and the target

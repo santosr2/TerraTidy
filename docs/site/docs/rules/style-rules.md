@@ -522,6 +522,12 @@ Covers both Terraform and Terragrunt top-level block ordering.
 
 Ensures `terraform` block is the first block in the file.
 
+Terragrunt files are exempt. There, `terraform` is module configuration that
+comes after `include` and `dependency`, and
+[`terragrunt-include-first`](#terragrunt-include-first) governs the order. A file
+counts as Terragrunt when it is named `terragrunt.hcl` or has a
+Terragrunt-specific top-level block.
+
 | Property | Value |
 |----------|-------|
 | Rule ID | `style.terraform-block-first` |
@@ -589,7 +595,7 @@ resource "aws_instance" "web" {
 Ensures top-level `include` blocks come first in a Terragrunt file, then
 `dependency` blocks, then everything else. Mirrors the canonical layout of a
 `terragrunt.hcl`: parent wiring (`include`) precedes upstream wiring
-(`dependency`) precedes module configuration (`inputs`, `locals`,
+(`dependency`) precedes module configuration (`terraform`, `inputs`, `locals`,
 `remote_state`, etc.).
 
 | Property | Value |
@@ -1399,7 +1405,7 @@ engines:
 | `source-version-grouped` | Warning | Yes | source and version together |
 | `variable-order` | Warning | Yes | Variable attribute ordering |
 | `output-order` | Warning | Yes | Output attribute ordering |
-| `terraform-block-first` | Warning | Yes | terraform block first in file |
+| `terraform-block-first` | Warning | Yes | terraform block first in file, except in Terragrunt files |
 | `provider-block-order` | Warning | Yes | provider after terraform, before resources |
 | `terragrunt-include-first` | Warning | Yes | include first, then dependency, in Terragrunt files |
 

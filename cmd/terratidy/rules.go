@@ -291,7 +291,7 @@ func getStyleRuleDescription(name string) string {
 		"style.source-version-grouped":    "Group source and version in module blocks",
 		"style.variable-order":            "Order variable blocks consistently",
 		"style.output-order":              "Order output blocks consistently",
-		"style.terraform-block-first":     "Place terraform block first in file",
+		"style.terraform-block-first":     "Place terraform block first in file, except in Terragrunt files",
 		"style.provider-block-order":      "Order provider blocks after terraform block",
 		"style.no-empty-blocks":           "Disallow empty blocks",
 	}

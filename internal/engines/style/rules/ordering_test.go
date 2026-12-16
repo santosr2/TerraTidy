@@ -2793,6 +2793,67 @@ terraform {
 		})
 	}
 
+	terragruntTests := []struct {
+		name     string
+		filename string
+		content  string
+	}{
+		{
+			name:     "include before terraform",
+			filename: "terragrunt.hcl",
+			content: `include "root" {
+  path = find_in_parent_folders("root.hcl")
+}
+
+terraform {
+  source = "../modules/vpc"
+}
+`,
+		},
+		{
+			name:     "terragrunt.hcl is recognized by name alone",
+			filename: "terragrunt.hcl",
+			content: `locals {
+  region = "us-east-1"
+}
+
+terraform {
+  source = "../modules/vpc"
+}
+`,
+		},
+		{
+			name:     "other file names are recognized by their blocks",
+			filename: "root.hcl",
+			content: `remote_state {
+  backend = "s3"
+}
+
+terraform {
+  source = "../modules/vpc"
+}
+`,
+		},
+	}
+
+	for _, tt := range terragruntTests {
+		t.Run("Terragrunt: "+tt.name, func(t *testing.T) {
+			tmpFile := filepath.Join(t.TempDir(), tt.filename)
+			require.NoError(t, os.WriteFile(tmpFile, []byte(tt.content), 0o644))
+			file, diags := hclsyntax.ParseConfig([]byte(tt.content), tmpFile, hcl.InitialPos)
+			require.False(t, diags.HasErrors())
+			ctx := &sdk.Context{File: tmpFile}
+
+			findings, err := rule.Check(ctx, file)
+			require.NoError(t, err)
+			assert.Empty(t, findings)
+
+			result, err := rule.Fix(ctx, file)
+			require.NoError(t, err)
+			assert.Nil(t, result)
+		})
+	}
+
 	t.Run("Fix moves terraform block to first position", func(t *testing.T) {
 		input := `resource "aws_instance" "x" {
   ami = "ami-123"

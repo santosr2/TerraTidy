@@ -1189,6 +1189,11 @@ func reorderOutputBody(body *cst.Body) {
 }
 
 // TerraformBlockFirstRule ensures terraform block is first in the file.
+//
+// Terragrunt files are exempt. Their terraform block is ordinary module
+// configuration that belongs after include and dependency, the order
+// TerragruntIncludeFirstRule enforces. Applying both rules to one file leaves
+// no valid order, and fix mode then never converges.
 type TerraformBlockFirstRule struct{}
 
 // Name returns the rule identifier.
@@ -1198,7 +1203,7 @@ func (r *TerraformBlockFirstRule) Name() string {
 
 // Description returns a human-readable description of the rule.
 func (r *TerraformBlockFirstRule) Description() string {
-	return "Ensures terraform block is the first block in the file"
+	return "Ensures terraform block is the first block in the file (Terragrunt files are exempt)"
 }
 
 // Check examines the file for terraform block positioning.
@@ -1210,7 +1215,7 @@ func (r *TerraformBlockFirstRule) Check(ctx *sdk.Context, file *hcl.File) ([]sdk
 		return findings, nil
 	}
 
-	if len(hclFile.Blocks) == 0 {
+	if len(hclFile.Blocks) == 0 || isTerragruntBody(hclFile, ctx.File) {
 		return findings, nil
 	}
 
@@ -1255,7 +1260,7 @@ func (r *TerraformBlockFirstRule) Fix(ctx *sdk.Context, _ *hcl.File) (*sdk.FixRe
 	}
 
 	terraformBlock := file.Body.FindBlock("terraform")
-	if terraformBlock == nil {
+	if terraformBlock == nil || cst.IsTerragruntFile(file, ctx.File) {
 		return nil, nil
 	}
 	file.Body.Move(terraformBlock, 0)

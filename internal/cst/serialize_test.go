@@ -343,6 +343,80 @@ func TestSerialize_NoFinalNewline(t *testing.T) {
 	assert.Equal(t, content, string(f.Bytes()))
 }
 
+// TestSerialize_MoveUnterminatedItem covers the last item of a file without a
+// final newline. Once another item follows it, it needs a line ending: HCL
+// requires a newline after every block and attribute, and a line comment would
+// otherwise swallow the next item.
+func TestSerialize_MoveUnterminatedItem(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{
+			name:    "block",
+			content: "a {\n}\nb {\n}",
+			want:    "b {\n}\na {\n}\n",
+		},
+		{
+			name:    "inline block",
+			content: "a {}\nb {}",
+			want:    "b {}\na {}\n",
+		},
+		{
+			name:    "attribute",
+			content: "a = 1\nb = 2",
+			want:    "b = 2\na = 1\n",
+		},
+		{
+			name:    "line comment",
+			content: "a = 1\n\n# b",
+			want:    "# b\na = 1\n\n",
+		},
+		{
+			name:    "block comment",
+			content: "a = 1\n\n/* b */",
+			want:    "/* b */\na = 1\n\n",
+		},
+		{
+			name:    "CRLF file",
+			content: "a {\r\n}\r\nb {\r\n}",
+			want:    "b {\r\n}\r\na {\r\n}\r\n",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f, err := Build([]byte(tc.content), "test.tf", DefaultTopLevelPolicy())
+			require.NoError(t, err)
+
+			last := f.Body.Items[len(f.Body.Items)-1]
+			require.True(t, f.Body.Move(last, 0))
+
+			assert.Equal(t, tc.want, string(f.Bytes()))
+		})
+	}
+
+	t.Run("another item moves behind it", func(t *testing.T) {
+		t.Parallel()
+		f, err := Build([]byte("a {}\nb {}"), "test.tf", DefaultTopLevelPolicy())
+		require.NoError(t, err)
+		require.True(t, f.Body.Move(f.Body.Items[0], 1))
+		assert.Equal(t, "b {}\na {}\n", string(f.Bytes()))
+	})
+
+	t.Run("new item inserted behind it", func(t *testing.T) {
+		t.Parallel()
+		f, err := Build([]byte("a {}"), "test.tf", DefaultTopLevelPolicy())
+		require.NoError(t, err)
+		require.True(t, f.Body.Insert(&Attribute{Name: "b", ExpressionBytes: []byte("1")}, 1))
+		assert.Equal(t, "a {}\nb = 1\n", string(f.Bytes()))
+	})
+}
+
 // TestSerialize_BlankLineRegeneratesUsingLineSep exercises the regenerated
 // path for BlankLine. Construct a BlankLine with raw == nil and verify
 // writeTo emits Count × lineSep. This is the path callers hit when they

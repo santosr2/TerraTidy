@@ -228,6 +228,11 @@ mutating any item itself**, the round-trip is still byte-faithful for every
 moved item. Each item keeps its own raw bytes, and reordering the slice
 does not invalidate them.
 
+The one addition is a missing line ending. The last item of a file without a
+final newline has none in its raw bytes, so when another item ends up after it,
+`File.Bytes()` writes `LineSep()` between the two. HCL rejects two items on one
+line.
+
 ### Caveat: regenerated regions are not byte-identical
 
 Three operations cause an item to lose its raw fast path and regenerate

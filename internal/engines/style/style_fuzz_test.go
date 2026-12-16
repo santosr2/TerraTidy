@@ -159,6 +159,15 @@ resource "test" "example" {}
 variable "b" {}
 `)) // no blank line between blocks
 
+	// Misplaced last block in a file without a final newline
+	f.Add([]byte(`provider "aws" {
+  region = "us-east-1"
+}
+
+terraform {
+  required_version = ">= 1.0"
+}`))
+
 	// Seeds for the opt-in fixers
 	f.Add([]byte("// comment\nresource \"test\" \"a\" {\n  name = \"x\"   \n}\n")) // comment syntax, trailing whitespace
 	f.Add([]byte(`resource "aws_instance" "web" {

@@ -2407,3 +2407,47 @@ func TestRun_FixOnUnparseableFileDoesNotPanic(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, content, after, "a file that does not parse must not be rewritten")
 }
+
+// TestFix_MovesLastBlockWithoutFinalNewline covers files that do not end in a
+// newline. Moving the last block up must leave it on its own line, or the fixed
+// file no longer parses.
+func TestFix_MovesLastBlockWithoutFinalNewline(t *testing.T) {
+	tests := []struct {
+		name     string
+		filename string
+		content  string
+		want     string
+	}{
+		{
+			name:     "terraform block",
+			filename: "main.tf",
+			content:  "provider \"aws\" {\n  region = \"us-east-1\"\n}\n\nterraform {\n  required_version = \">= 1.0\"\n}",
+			want:     "terraform {\n  required_version = \">= 1.0\"\n}\n\nprovider \"aws\" {\n  region = \"us-east-1\"\n}\n",
+		},
+		{
+			name:     "include block",
+			filename: "terragrunt.hcl",
+			content:  "locals {\n  a = 1\n}\n\ninclude \"root\" {\n  path = \"../root.hcl\"\n}",
+			want:     "include \"root\" {\n  path = \"../root.hcl\"\n}\n\nlocals {\n  a = 1\n}\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tmpFile := filepath.Join(t.TempDir(), tt.filename)
+			require.NoError(t, os.WriteFile(tmpFile, []byte(tt.content), 0o644))
+
+			_, err := New(&Config{Fix: true}).Run(context.Background(), []string{tmpFile})
+			require.NoError(t, err)
+
+			fixed, err := os.ReadFile(tmpFile)
+			require.NoError(t, err)
+			assert.Equal(t, strings.TrimRight(tt.want, "\n"), strings.TrimRight(string(fixed), "\n"))
+			assert.True(t, bytes.HasSuffix(fixed, []byte("\n")), "fixed file must end with a newline")
+
+			findings, err := New(nil).Run(context.Background(), []string{tmpFile})
+			require.NoError(t, err)
+			assert.Empty(t, findings, "fixed file must be clean")
+		})
+	}
+}

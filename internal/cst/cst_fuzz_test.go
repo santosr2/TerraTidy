@@ -80,12 +80,7 @@ func FuzzCSTRoundTrip(f *testing.F) {
 //
 // Scope: only top-level Body mutations are exercised. Nested-body
 // mutations are covered by unit tests in ops_test.go that pin byte-exact
-// round-trip identity through the writeRegenerated path. The fuzz also
-// requires the input to end with `\n` so every CST item has a
-// newline-terminated raw — without that, a reshuffle could juxtapose a
-// no-newline raw with the following item and produce a deliberately
-// broken concatenation, which is a serialize-layer bug separate from
-// the structural mutation invariant we are testing here.
+// round-trip identity through the writeRegenerated path.
 func FuzzCSTMutateRoundTrip(f *testing.F) {
 	seedFuzzCorpus(f)
 
@@ -93,12 +88,6 @@ func FuzzCSTMutateRoundTrip(f *testing.F) {
 		// Target scope is "random valid HCL"; Build returns an empty body
 		// for input that failed to parse, which has no mutation to exercise.
 		if !hcltest.IsValid(data) {
-			return
-		}
-		// Precondition: input must end with `\n` so every Build-produced
-		// item.raw ends with a line terminator. See function doc for the
-		// rationale.
-		if len(data) == 0 || data[len(data)-1] != '\n' {
 			return
 		}
 
@@ -296,8 +285,10 @@ var inlineFuzzSeeds = []string{
 	"resource \"aws_instance\" \"web\" {\n  ami = \"a\"\n}\n\nresource \"aws_instance\" \"web\" {\n  ami = \"b\"\n}\n",
 	// Block with brace-line comments
 	"resource \"x\" \"y\" { # primary\n  a = 1\n} # end\n",
-	// No final newline (parseable, but the mutate fuzz precondition skips)
+	// No final newline
 	"name = \"alice\"",
+	"alpha = 1\nbeta = 2",
+	"a {\n}\n\nb {\n}",
 }
 
 // fuzzFixtureFiles are the in-tree round-trip targets — the same curated

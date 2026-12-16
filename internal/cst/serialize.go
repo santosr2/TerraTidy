@@ -45,8 +45,15 @@ func lineSepOr(ls []byte) []byte {
 // Unchanged items ignore lineSep: their raw bytes already encode whatever
 // line endings they were built from, so mixed-ending source survives the
 // round-trip even though lineSep itself is a single shape.
+//
+// The last item of a file without a final newline has no line ending in its
+// raw bytes. When a mutation puts another item after it, the missing lineSep is
+// written between the two, because HCL rejects two items on one line.
 func (b *Body) writeTo(buf *bytes.Buffer, lineSep []byte) {
-	for _, item := range b.Items {
+	for i, item := range b.Items {
+		if i > 0 && !bytes.HasSuffix(buf.Bytes(), []byte("\n")) {
+			buf.Write(lineSep)
+		}
 		if rb := item.RawBytes(); rb != nil {
 			buf.Write(rb)
 			continue

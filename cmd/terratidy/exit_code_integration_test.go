@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -289,4 +290,45 @@ engines:
 	var exitErr *sdk.ExitError
 	require.True(t, errors.As(err, &exitErr), "expected ExitError for errors, got: %v", err)
 	assert.Equal(t, 1, exitErr.Code, "exit code should be 1 for errors")
+}
+
+// TestFixCommands_BrokenFile_ExitWithFindings verifies that the commands that
+// apply fixes do not report success for a file they could not process.
+func TestFixCommands_BrokenFile_ExitWithFindings(t *testing.T) {
+	for _, args := range [][]string{{"fix"}, {"fmt", "--all"}, {"fmt", "--all", "--check"}} {
+		for _, outputFormat := range []string{"text", "json"} {
+			t.Run(strings.Join(args, " ")+" "+outputFormat, func(t *testing.T) {
+				resetCheckGlobals(t)
+				t.Cleanup(func() { fmtCheck, fmtDiff, fmtAll = false, false, false })
+				format = outputFormat
+
+				const (
+					broken  = "locals {\n  a =\n}\n"
+					fixable = "locals {\n  a = 1\n}\nlocals {\n  b = 1\n}\n"
+					fixed   = "locals {\n  a = 1\n}\n\nlocals {\n  b = 1\n}\n"
+				)
+				dir := t.TempDir()
+				brokenFile, fixableFile := filepath.Join(dir, "a.tf"), filepath.Join(dir, "b.tf")
+				require.NoError(t, os.WriteFile(brokenFile, []byte(broken), 0o644))
+				require.NoError(t, os.WriteFile(fixableFile, []byte(fixable), 0o644))
+
+				rootCmd.SetArgs(append(args, dir))
+				err := rootCmd.Execute()
+				var exitErr *sdk.ExitError
+				require.ErrorAs(t, err, &exitErr)
+				assert.Equal(t, sdk.ExitFindings, exitErr.Code)
+
+				got, err := os.ReadFile(brokenFile)
+				require.NoError(t, err)
+				assert.Equal(t, broken, string(got))
+				got, err = os.ReadFile(fixableFile)
+				require.NoError(t, err)
+				want := fixed
+				if args[len(args)-1] == "--check" {
+					want = fixable
+				}
+				assert.Equal(t, want, string(got), "the other file must still be handled")
+			})
+		}
+	}
 }

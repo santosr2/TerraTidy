@@ -345,18 +345,9 @@ instance_type="t2.micro"
 // The fixture is constructed so the FIRST run genuinely modifies the file
 // (blank-line-between-blocks adds a blank line between the two resources)
 // AND triggers the lifecycle-at-end + tags-at-end pair that historically
-// drove the phantom-fix. The second run must produce zero file changes —
-// even though the engine still emits Fixable findings for those rules (the
-// tags-at-end Fix is a known no-op when tags already sit after lifecycle),
-// the file content must not move.
+// drove the phantom-fix. The second run must produce zero file changes.
 func TestFmt_NoPhantomFixOnSecondRun(t *testing.T) {
 	resetCheckGlobals(t) // also saves/restores `format`
-	// Pin text output explicitly. In structured output mode (format="json"
-	// and friends), the engine's hash-based fixed-point detection surfaces
-	// a style.fix-loop error finding from the tags-at-end no-op Fix above,
-	// which outputResults converts to an exit-1 error and would mask the
-	// real bytes.Equal assertion. Text mode discards the fix-loop finding
-	// silently, which is the user-facing behaviour this test cares about.
 	format = "text"
 	// resetCheckGlobals does not cover fmt-only flags; clean them up here.
 	t.Cleanup(func() {
@@ -403,11 +394,7 @@ resource "aws_instance" "b" {
 			"(check that blank-line-between-blocks is enabled by default and that the "+
 			"two top-level resources are still missing a blank line in the fixture)")
 
-	// Second run: must produce zero file changes. Even if rules still emit
-	// findings whose Fix is a no-op (the tags-at-end "before lifecycle" fix
-	// is a no-op for tags-after-lifecycle cases), the engine's hash-based
-	// fixed-point detection MUST prevent the file from being rewritten with
-	// identical content.
+	// Second run: must produce zero file changes.
 	rootCmd.SetArgs([]string{"fmt", "--all", dir})
 	require.NoError(t, rootCmd.Execute(), "second fmt --all run failed")
 

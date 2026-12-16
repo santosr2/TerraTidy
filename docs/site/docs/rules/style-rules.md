@@ -1296,7 +1296,8 @@ same content). Rather than loop forever or silently truncate, it emits a `style.
 error finding naming the last rule applied before the cycle was detected and stops further
 fix passes for that file. Findings already accumulated from earlier passes are still
 returned alongside the `style.fix-loop` finding. This is a hard error (severity: error) —
-the affected file should be inspected and the offending rule reported as a bug.
+the affected file should be inspected and the offending rule reported as a bug. `terratidy fix` and
+`terratidy fmt --all` list the file and exit with code 1, after fixing every other file.
 
 **Pass limit.** Two rules can also undo each other while leaving the file slightly longer every
 time, so no state ever repeats. A file that is still changing after 100 passes, plus one for

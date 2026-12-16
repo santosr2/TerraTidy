@@ -17,7 +17,11 @@ var fixCmd = &cobra.Command{
 	Short: "Auto-fix all fixable issues",
 	Long: `Automatically fix formatting and style issues. Runs fmt + style --fix.
 
-Use --changed to only fix files that have been modified in git.`,
+Use --changed to only fix files that have been modified in git.
+
+Files that cannot be fixed (they do not parse, or their style fixes never settle)
+are listed at the end, and the command exits with code 1. All other files are
+still fixed.`,
 	Example: `  # Fix all files
   terratidy fix
 
@@ -74,6 +78,10 @@ func runFix(_ *cobra.Command, args []string) error {
 	}
 
 	printFixSummary(allFindings, totalFixed)
+	if failed := failedFixes(allFindings); len(failed) > 0 {
+		fmt.Println()
+		return outputResults(failed, "Could not fix", cfg)
+	}
 	return nil
 }
 
@@ -106,7 +114,7 @@ func runAllFixesWithConfig(cfg *config.Config, files []string, pluginRules []sdk
 
 	// Re-run fmt after style fixes to restore proper HCL formatting
 	// (style fixes may disrupt equal sign alignment)
-	if styleFixed > 0 {
+	if hasFixable(styleFindings) {
 		if !useStructuredOutput {
 			fmt.Println("3. Re-formatting files...")
 		}
@@ -168,10 +176,17 @@ func runStyleFixWithConfig(ctx context.Context, cfg *config.Config, files []stri
 	return findings, fixed, nil
 }
 
+// countFixedStyleIssues counts the fixable findings, which the engine has
+// repaired by the time it returns them, except in files it gave up on.
 func countFixedStyleIssues(findings []sdk.Finding) int {
+	gaveUp := make(map[string]bool)
+	for _, f := range failedFixes(findings) {
+		gaveUp[f.File] = true
+	}
+
 	count := 0
 	for _, f := range findings {
-		if f.Fixable {
+		if f.Fixable && !gaveUp[f.File] {
 			count++
 		}
 	}
@@ -186,15 +201,17 @@ func printFixSummary(allFindings []sdk.Finding, totalFixed int) {
 	if remainingIssues > 0 {
 		fmt.Printf("\n%d issue(s) require manual attention\n", remainingIssues)
 		fmt.Println("\nRun 'terratidy check' to see remaining issues")
-	} else {
+	} else if len(failedFixes(allFindings)) == 0 {
 		fmt.Println("\nAll fixable issues resolved!")
 	}
 }
 
+// countRemainingIssues counts what is left for the user to look at. Files that
+// could not be fixed are listed on their own.
 func countRemainingIssues(findings []sdk.Finding) int {
 	count := 0
 	for _, f := range findings {
-		if !f.Fixable {
+		if !f.Fixable && f.Rule != "fmt.formatted" && !isFailedFix(f) {
 			count++
 		}
 	}

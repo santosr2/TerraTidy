@@ -438,6 +438,24 @@ HTML, and the other machine formats are unchanged.
 **Migration:** nothing, unless you relied on color codes surviving a pipe, for example
 `terratidy check | less -R`. For that, pass `--color` or set `FORCE_COLOR=1`.
 
+### v0.5.0: `fix` and `fmt --all` Fail When a File Cannot Be Fixed
+
+With text output, `terratidy fix` and `terratidy fmt --all` used to exit 0 even when they
+gave up on a file. They now list those files and exit 1. Every other file is still fixed.
+
+| Situation | Before | After |
+|-----------|--------|-------|
+| A file does not parse (`style.parse-error`) | `0` | `1` |
+| A file's style fixes never settle (`style.fix-loop`) | `0` | `1` |
+| Everything fixable was fixed | `0` | `0` |
+
+The `terratidy-fix` pre-commit hook runs `terratidy fix`, so it now blocks a commit that
+includes such a file. JSON, SARIF, and the other structured formats already exited 1 here.
+
+**Migration:** nothing, unless a script or hook starts failing. For `style.parse-error`, fix
+the syntax error it reports. For `style.fix-loop`, disable the rules it names one at a time
+under `engines.style.rules` until the loop stops, and report the rule as a bug.
+
 ### Pre-release to Stable
 
 When TerraTidy reaches v1.0.0, expect:

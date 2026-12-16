@@ -25,7 +25,8 @@ var fmtCmd = &cobra.Command{
 
 Use --changed to only format files that have been modified in git.
 Use --check to verify formatting without making changes.
-Use --all to also apply style fixes (equivalent to running fmt + style --fix).`,
+Use --all to also apply style fixes (equivalent to running fmt + style --fix).
+With --all, files that cannot be processed make the command exit with code 1.`,
 	Example: `  # Format all files in current directory
   terratidy fmt
 
@@ -142,6 +143,9 @@ Use --all to also apply style fixes (equivalent to running fmt + style --fix).`,
 		// Track total issues for check mode exit code
 		totalIssues := needsFormatting
 
+		// Files the style engine gave up on fail the command in every mode
+		var failed []sdk.Finding
+
 		// Run style engine if --all flag is set (in both check and fix modes)
 		if fmtAll {
 			if !useStructuredOutput {
@@ -172,7 +176,8 @@ Use --all to also apply style fixes (equivalent to running fmt + style --fix).`,
 
 			// Count fixable style issues (Fixable=true is set by the engine for Fixer rules)
 			styleIssues := 0
-			styleFixed := 0
+			styleFixed := countFixedStyleIssues(styleFindings)
+			failed = failedFixes(styleFindings)
 			for _, finding := range styleFindings {
 				// Skip diff-only findings (style.diff rule) for issue counting
 				if finding.Rule == "style.diff" {
@@ -185,11 +190,9 @@ Use --all to also apply style fixes (equivalent to running fmt + style --fix).`,
 					}
 					continue
 				}
-				if finding.Fixable {
-					styleFixed++
-				}
-				// In check mode, count all non-info findings as issues
-				if fmtCfg.Check && finding.Severity != sdk.SeverityInfo {
+				// In check mode, count all non-info findings as issues. Failed
+				// files are reported separately, because fmt --all cannot fix them.
+				if fmtCfg.Check && finding.Severity != sdk.SeverityInfo && !isFailedFix(finding) {
 					styleIssues++
 				}
 			}
@@ -203,15 +206,17 @@ Use --all to also apply style fixes (equivalent to running fmt + style --fix).`,
 						fmt.Printf("Found %d style issue(s) that can be fixed with fmt --all\n", styleIssues)
 					}
 					totalIssues += styleIssues
-				} else if !useStructuredOutput {
+				} else if !useStructuredOutput && len(failed) == 0 {
 					fmt.Println("No style issues found")
 				}
 			} else {
 				// Fix mode: report fixes applied
-				if styleFixed > 0 {
+				if hasFixable(styleFindings) {
 					if !useStructuredOutput {
-						fmt.Println("---")
-						fmt.Printf("Fixed %d style issue(s)\n", styleFixed)
+						if styleFixed > 0 {
+							fmt.Println("---")
+							fmt.Printf("Fixed %d style issue(s)\n", styleFixed)
+						}
 
 						// Re-run formatter after style fixes to restore proper HCL formatting
 						// (style fixes may disrupt equal sign alignment)
@@ -228,7 +233,7 @@ Use --all to also apply style fixes (equivalent to running fmt + style --fix).`,
 					if !useStructuredOutput {
 						fmt.Println("Done")
 					}
-				} else if !useStructuredOutput {
+				} else if !useStructuredOutput && len(failed) == 0 {
 					fmt.Println("No style issues to fix")
 				}
 			}
@@ -246,6 +251,11 @@ Use --all to also apply style fixes (equivalent to running fmt + style --fix).`,
 				return sdk.NewFindingsError()
 			}
 			return nil
+		}
+
+		if len(failed) > 0 {
+			fmt.Println()
+			return outputResults(failed, "Could not process", cfg)
 		}
 
 		// In check mode (text), return findings error if any issues found

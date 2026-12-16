@@ -3929,3 +3929,21 @@ func TestServer_DidChangeConfiguration_EngineToggles(t *testing.T) {
 	assert.True(t, engines.Style, "style should remain enabled")
 	assert.False(t, engines.Lint, "lint should be disabled")
 }
+
+// TestBuildFixerEdits_UsesRuleOptions verifies that a quick fix honors the
+// options configured for its rule, like a fix on the command line does.
+func TestBuildFixerEdits_UsesRuleOptions(t *testing.T) {
+	const ruleCode = "style.blank-line-between-blocks"
+	content := []byte("locals {\n  a = 1\n}\n\n\n\n\nlocals {\n  b = 1\n}\n")
+	tmpFile := filepath.Join(t.TempDir(), "main.tf")
+	require.NoError(t, os.WriteFile(tmpFile, content, 0o644))
+	parsedFile, diags := hclparse.NewParser().ParseHCL(content, tmpFile)
+	require.False(t, diags.HasErrors())
+
+	engine := style.New(&style.Config{Rules: map[string]style.RuleConfig{
+		ruleCode: {Options: map[string]any{"options": map[string]any{"max_lines": 2}}},
+	}})
+	edits := (&Server{}).buildFixerEdits(engine, parsedFile, tmpFile, content, ruleCode)
+	require.Len(t, edits, 1)
+	assert.Equal(t, "locals {\n  a = 1\n}\n\n\nlocals {\n  b = 1\n}\n", edits[0].NewText)
+}

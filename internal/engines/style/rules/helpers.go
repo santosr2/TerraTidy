@@ -4,6 +4,7 @@ package rules
 import (
 	"bytes"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -102,71 +103,140 @@ func getOrderedAttrNames(syntaxBody *hclsyntax.Body) []string {
 }
 
 // formatAndCleanBlankLines applies hclwrite.Format and removes leading/trailing blank lines inside blocks.
-// It preserves internal blank lines for readability.
+// It preserves internal blank lines for readability. Block boundaries come from
+// the parser: braces also occur in strings, heredocs and object values, where a
+// blank line is part of the value. Content that does not parse is returned as is.
 func formatAndCleanBlankLines(content []byte) []byte {
-	// First apply hclwrite.Format
 	formatted := hclwrite.Format(content)
+	file, diags := hclsyntax.ParseConfig(formatted, "", hcl.InitialPos)
+	body, ok := file.Body.(*hclsyntax.Body)
+	if diags.HasErrors() || !ok {
+		return content
+	}
 
-	// Only remove leading/trailing blank lines inside blocks, preserve internal ones
 	lines := splitLines(formatted)
+	remove := make(map[int]bool)
+	markEdgeBlankLines(body.Blocks, lines, multiLineComments(formatted), remove)
+
 	var result []byte
-
-	// First pass: identify block boundaries
-	blockStarts := make([]int, 0)
-	blockEnds := make(map[int]int) // maps start line to end line
-
 	for i, line := range lines {
-		hasOpenBrace := strings.Contains(line, "{")
-		hasCloseBrace := strings.Contains(line, "}")
-
-		if hasOpenBrace && !hasCloseBrace {
-			blockStarts = append(blockStarts, i)
-		} else if hasCloseBrace && !hasOpenBrace {
-			if len(blockStarts) > 0 {
-				start := blockStarts[len(blockStarts)-1]
-				blockStarts = blockStarts[:len(blockStarts)-1]
-				blockEnds[start] = i
-			}
-		}
-		// Single line blocks like `tags = {}` have no internal lines to process
-	}
-
-	// Second pass: remove only leading/trailing blank lines inside blocks
-	// Mark lines to skip
-	skipLines := make(map[int]bool)
-
-	for startLine, endLine := range blockEnds {
-		// Remove leading blank lines (lines immediately after opening brace)
-		for i := startLine + 1; i < endLine; i++ {
-			trimmed := strings.TrimSpace(lines[i])
-			if len(trimmed) == 0 {
-				skipLines[i] = true
-			} else {
-				break
-			}
-		}
-
-		// Remove trailing blank lines (lines immediately before closing brace)
-		for i := endLine - 1; i > startLine; i-- {
-			trimmed := strings.TrimSpace(lines[i])
-			if len(trimmed) == 0 {
-				skipLines[i] = true
-			} else {
-				break
-			}
-		}
-	}
-
-	// Build result
-	for i, line := range lines {
-		if skipLines[i] {
+		if remove[i+1] {
 			continue
 		}
 		result = append(result, line...)
 		result = append(result, '\n')
 	}
-
 	return result
+}
+
+// markEdgeBlankLines adds the edge blank lines of blocks, nested ones included,
+// to remove.
+func markEdgeBlankLines(blocks hclsyntax.Blocks, lines []string, comments map[int]int, remove map[int]bool) {
+	for _, block := range blocks {
+		leading, trailing := edgeBlankLines(block, lines, comments)
+		for _, lineNum := range slices.Concat(leading, trailing) {
+			remove[lineNum] = true
+		}
+		markEdgeBlankLines(block.Body.Blocks, lines, comments, remove)
+	}
+}
+
+// edgeBlankLines returns the 1-based numbers of the blank lines directly after
+// the opening line of a block and directly before its closing line. A block with
+// nothing but blank lines has them in both. An attribute or comment can start on
+// the opening line or end on the closing one; its blank lines are not edges.
+func edgeBlankLines(block *hclsyntax.Block, lines []string, comments map[int]int) (leading, trailing []int) {
+	startLine := block.Range().Start.Line
+	endLine := min(block.Range().End.Line, len(lines)+1)
+	isEdge := func(lineNum int) bool {
+		return isSpacing(lines, lineNum, block.Body.Attributes, comments)
+	}
+
+	for lineNum := startLine + 1; lineNum < endLine && isEdge(lineNum); lineNum++ {
+		leading = append(leading, lineNum)
+	}
+	for lineNum := endLine - 1; lineNum > startLine && isEdge(lineNum); lineNum-- {
+		trailing = append(trailing, lineNum)
+	}
+	return leading, trailing
+}
+
+// blankRun is a run of consecutive blank lines, as 1-based inclusive line numbers.
+type blankRun struct{ start, end int }
+
+// blankRunsBetween returns the runs of blank lines strictly between two lines,
+// leaving out those that belong to an attribute or a comment.
+func blankRunsBetween(lines []string, endLine, startLine int, attrs hclsyntax.Attributes, comments map[int]int) []blankRun {
+	var runs []blankRun
+	for lineNum := endLine + 1; lineNum < startLine && lineNum <= len(lines); lineNum++ {
+		if !isSpacing(lines, lineNum, attrs, comments) {
+			continue
+		}
+		if last := len(runs) - 1; last >= 0 && runs[last].end == lineNum-1 {
+			runs[last].end = lineNum
+		} else {
+			runs = append(runs, blankRun{start: lineNum, end: lineNum})
+		}
+	}
+	return runs
+}
+
+// isSpacing reports whether a line is blank and separates declarations, as
+// opposed to a blank line inside an attribute value or a block comment.
+func isSpacing(lines []string, lineNum int, attrs hclsyntax.Attributes, comments map[int]int) bool {
+	if len(trimLeftWhitespace(lines[lineNum-1])) > 0 {
+		return false
+	}
+	if _, inComment := comments[lineNum]; inComment {
+		return false
+	}
+	for _, attr := range attrs {
+		if attr.Range().Start.Line <= lineNum && lineNum <= attr.Range().End.Line {
+			return false
+		}
+	}
+	return true
+}
+
+// multiLineComments maps every line of a block comment, except its last, to the
+// 1-based number of its last line.
+func multiLineComments(content []byte) map[int]int {
+	tokens, _ := hclsyntax.LexConfig(content, "", hcl.InitialPos)
+	comments := make(map[int]int)
+	for _, token := range tokens {
+		if token.Type != hclsyntax.TokenComment || !bytes.HasPrefix(token.Bytes, []byte("/*")) {
+			continue
+		}
+		for lineNum := token.Range.Start.Line; lineNum < token.Range.End.Line; lineNum++ {
+			comments[lineNum] = token.Range.End.Line
+		}
+	}
+	return comments
+}
+
+// heredocLines returns the 1-based numbers of the lines that are heredoc text.
+// Rules that work line by line must leave them alone: whitespace, blank lines
+// and comment markers in there are part of a value.
+func heredocLines(content []byte) map[int]bool {
+	tokens, _ := hclsyntax.LexConfig(content, "", hcl.InitialPos)
+	text := make(map[int]bool)
+	var openLines []int
+	for _, token := range tokens {
+		switch token.Type {
+		case hclsyntax.TokenOHeredoc:
+			openLines = append(openLines, token.Range.Start.Line)
+		case hclsyntax.TokenCHeredoc:
+			if len(openLines) == 0 {
+				continue
+			}
+			for lineNum := openLines[len(openLines)-1] + 1; lineNum < token.Range.Start.Line; lineNum++ {
+				text[lineNum] = true
+			}
+			openLines = openLines[:len(openLines)-1]
+		default:
+		}
+	}
+	return text
 }
 
 // splitLines splits content into lines.
@@ -193,29 +263,6 @@ func trimLeftWhitespace(s string) string {
 		}
 	}
 	return ""
-}
-
-// countBlankLinesBetween counts actual blank lines (not comments) between two line numbers.
-// Line numbers are 1-indexed (HCL convention).
-func countBlankLinesBetween(lines []string, endLine, startLine int) int {
-	blankCount := 0
-
-	// Lines between endLine and startLine (exclusive of both)
-	for lineNum := endLine + 1; lineNum < startLine; lineNum++ {
-		if lineNum-1 >= len(lines) {
-			continue
-		}
-		line := lines[lineNum-1] // Convert to 0-indexed
-		trimmed := trimLeftWhitespace(line)
-
-		// Count as blank if empty or whitespace-only
-		// Don't count comment lines as blank lines
-		if len(trimmed) == 0 {
-			blankCount++
-		}
-	}
-
-	return blankCount
 }
 
 // hasCommentBetween checks if there's a comment line between two line numbers.

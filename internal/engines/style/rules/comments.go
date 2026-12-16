@@ -32,13 +32,13 @@ func (r *CommentSyntaxRule) Check(ctx *sdk.Context, _ *hcl.File) ([]sdk.Finding,
 	}
 
 	lines := splitLines(content)
+	heredoc := heredocLines(content)
 
 	for i, line := range lines {
 		lineNum := i + 1
 		trimmed := strings.TrimSpace(line)
 
-		// Check for // style comments (but not in strings)
-		if r.hasDoubleSlashComment(line) {
+		if !heredoc[lineNum] && r.hasDoubleSlashComment(line) {
 			findings = append(findings, sdk.Finding{
 				Rule:    r.Name(),
 				Message: "Use # for comments instead of //",
@@ -69,11 +69,14 @@ func (r *CommentSyntaxRule) hasDoubleSlashComment(line string) bool {
 
 func (r *CommentSyntaxRule) fixContent(content []byte) []byte {
 	lines := splitLines(content)
+	heredoc := heredocLines(content)
 	var result []string
 
-	for _, line := range lines {
-		fixed := r.fixLine(line)
-		result = append(result, fixed)
+	for i, line := range lines {
+		if !heredoc[i+1] {
+			line = r.fixLine(line)
+		}
+		result = append(result, line)
 	}
 
 	return []byte(strings.Join(result, "\n") + "\n")
@@ -129,11 +132,12 @@ func (r *NoTrailingWhitespaceRule) Check(ctx *sdk.Context, _ *hcl.File) ([]sdk.F
 	}
 
 	lines := splitLines(content)
+	heredoc := heredocLines(content)
 
 	for i, line := range lines {
 		lineNum := i + 1
 
-		if trailingWhitespaceRegex.MatchString(line) {
+		if !heredoc[lineNum] && trailingWhitespaceRegex.MatchString(line) {
 			findings = append(findings, sdk.Finding{
 				Rule:    r.Name(),
 				Message: "Trailing whitespace",
@@ -155,10 +159,14 @@ func (r *NoTrailingWhitespaceRule) Check(ctx *sdk.Context, _ *hcl.File) ([]sdk.F
 
 func (r *NoTrailingWhitespaceRule) fixContent(content []byte) []byte {
 	lines := splitLines(content)
+	heredoc := heredocLines(content)
 	var result []string
 
-	for _, line := range lines {
-		result = append(result, strings.TrimRight(line, " \t"))
+	for i, line := range lines {
+		if !heredoc[i+1] {
+			line = strings.TrimRight(line, " \t")
+		}
+		result = append(result, line)
 	}
 
 	return []byte(strings.Join(result, "\n") + "\n")
@@ -198,13 +206,14 @@ func (r *ConsistentQuotesRule) Check(ctx *sdk.Context, _ *hcl.File) ([]sdk.Findi
 	}
 
 	lines := splitLines(content)
+	heredoc := heredocLines(content)
 
 	for i, line := range lines {
 		lineNum := i + 1
 
 		// Check for single-quoted strings used as values
 		// This is technically invalid HCL, but might occur in malformed files
-		if r.hasSingleQuotedValue(line) {
+		if !heredoc[lineNum] && r.hasSingleQuotedValue(line) {
 			findings = append(findings, sdk.Finding{
 				Rule:    r.Name(),
 				Message: "Use double quotes for strings (Terraform convention)",
@@ -276,6 +285,7 @@ func (r *NoConsecutiveBlankLinesRule) Check(ctx *sdk.Context, _ *hcl.File) ([]sd
 	}
 
 	lines := splitLines(content)
+	heredoc := heredocLines(content)
 
 	consecutiveBlank := 0
 
@@ -283,7 +293,7 @@ func (r *NoConsecutiveBlankLinesRule) Check(ctx *sdk.Context, _ *hcl.File) ([]sd
 		lineNum := i + 1
 		trimmed := strings.TrimSpace(line)
 
-		if len(trimmed) == 0 {
+		if len(trimmed) == 0 && !heredoc[lineNum] {
 			consecutiveBlank++
 			if consecutiveBlank > 1 {
 				findings = append(findings, sdk.Finding{
@@ -310,12 +320,13 @@ func (r *NoConsecutiveBlankLinesRule) Check(ctx *sdk.Context, _ *hcl.File) ([]sd
 
 func (r *NoConsecutiveBlankLinesRule) fixContent(content []byte) []byte {
 	lines := splitLines(content)
+	heredoc := heredocLines(content)
 	var result []string
 	lastWasBlank := false
 
-	for _, line := range lines {
+	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
-		isBlank := len(trimmed) == 0
+		isBlank := len(trimmed) == 0 && !heredoc[i+1]
 
 		if isBlank {
 			if !lastWasBlank {

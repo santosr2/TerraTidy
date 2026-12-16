@@ -192,45 +192,6 @@ func TestTrimLeftWhitespace(t *testing.T) {
 	}
 }
 
-func TestCountBlankLinesBetween(t *testing.T) {
-	tests := []struct {
-		name      string
-		lines     []string
-		endLine   int
-		startLine int
-		expected  int
-	}{
-		{
-			name:      "one blank line",
-			lines:     []string{"line1", "", "line3"},
-			endLine:   1,
-			startLine: 3,
-			expected:  1,
-		},
-		{
-			name:      "no blank lines",
-			lines:     []string{"line1", "line2", "line3"},
-			endLine:   1,
-			startLine: 3,
-			expected:  0,
-		},
-		{
-			name:      "multiple blank lines",
-			lines:     []string{"line1", "", "", "", "line5"},
-			endLine:   1,
-			startLine: 5,
-			expected:  3,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := countBlankLinesBetween(tt.lines, tt.endLine, tt.startLine)
-			assert.Equal(t, tt.expected, result)
-		})
-	}
-}
-
 func TestHasCommentBetween(t *testing.T) {
 	tests := []struct {
 		name      string

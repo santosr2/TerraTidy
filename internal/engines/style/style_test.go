@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -2501,6 +2502,204 @@ func TestFix_MovesLastBlockWithoutFinalNewline(t *testing.T) {
 			findings, err := New(nil).Run(context.Background(), []string{tmpFile})
 			require.NoError(t, err)
 			assert.Empty(t, findings, "fixed file must be clean")
+		})
+	}
+}
+
+// TestBlankLineRules_CheckAndFixAgree covers the two blank-line rules end to
+// end: whatever they report must be repaired by their own fix, and a file they
+// have nothing to say about must come out unchanged.
+func TestBlankLineRules_CheckAndFixAgree(t *testing.T) {
+	const (
+		first  = "locals {\n  a = 1\n}\n"
+		second = "output \"a\" {\n  value = local.a\n}\n"
+	)
+
+	tests := []struct {
+		name    string
+		options map[string]any
+		content string
+		want    string // empty: content is already fine and must not change
+	}{
+		{
+			name:    "comment paragraphs with single blank lines",
+			content: first + "\n# One.\n\n# Two.\n\n# Three.\n\n" + second,
+		},
+		{
+			name:    "extra blank lines after a comment",
+			content: first + "\n# One.\n\n\n\n" + second,
+			want:    first + "\n# One.\n\n" + second,
+		},
+		{
+			name:    "blank lines inside an attribute between blocks",
+			content: first + "\ninputs = {\n  a = 1\n\n\n  b = 2\n}\n\n" + second,
+		},
+		{
+			name:    "attribute text survives a fix next to it",
+			content: first + "\n\n\ninputs = {\n  a = <<-EOT\n    x\n\n\n    y\n  EOT\n}\n\n" + second,
+			want:    first + "\ninputs = {\n  a = <<-EOT\n    x\n\n\n    y\n  EOT\n}\n\n" + second,
+		},
+		{
+			name:    "block comment survives a fix next to it",
+			content: first + "\n\n\n/* x\n\n\ny */\n\n" + second,
+			want:    first + "\n/* x\n\n\ny */\n\n" + second,
+		},
+		{
+			name:    "min_lines adds the missing lines",
+			options: map[string]any{"min_lines": 2, "max_lines": 2},
+			content: first + "\n" + second,
+			want:    first + "\n\n" + second,
+		},
+		{
+			name:    "max_lines keeps the allowed lines",
+			options: map[string]any{"min_lines": 1, "max_lines": 2},
+			content: first + "\n\n\n\n" + second,
+			want:    first + "\n\n" + second,
+		},
+		{
+			name:    "negative max_lines is ignored",
+			options: map[string]any{"max_lines": -1},
+			content: first + "\n\n\n" + second,
+			want:    first + "\n" + second,
+		},
+		{
+			name:    "huge max_lines means no limit",
+			options: map[string]any{"max_lines": math.MaxInt},
+			content: first + "\n\n\n\n# One.\n" + second,
+		},
+		{
+			name:    "infinite max_lines means no limit",
+			options: map[string]any{"max_lines": math.Inf(1)},
+			content: first + "\n\n\n\n# One.\n" + second,
+		},
+		{
+			name:    "two blank lines before a comment divide sections",
+			content: first + "\n\n# One.\n" + second + "\n\n\n" + strings.Replace(second, "\"a\"", "\"b\"", 1),
+			want:    first + "\n\n# One.\n" + second + "\n" + strings.Replace(second, "\"a\"", "\"b\"", 1),
+		},
+		{
+			name:    "blank line inside a heredoc is no separator",
+			content: first + "a = <<-EOT\n\n  EOT\n" + second,
+			want:    first + "\na = <<-EOT\n\n  EOT\n" + second,
+		},
+		{
+			name:    "comment that starts on the closing line",
+			content: "a {\n  b = 1\n} /* x\n\n\n\n y */\n\n" + second,
+		},
+		{
+			name:    "missing line goes after a comment on the closing line",
+			content: "a {\n  b = 1\n} /* x\n y */\n" + second,
+			want:    "a {\n  b = 1\n} /* x\n y */\n\n" + second,
+		},
+		{
+			name:    "comments that do not start a line",
+			content: first + "\n/* a */ /* b\n\n\n\n c */\n\n" + second,
+		},
+		{
+			name:    "comments at the edges of a block",
+			content: "a { /* x\n\n\n y */\n  b = 1\n  /* x\n\n\n */ }\n",
+		},
+		{
+			name:    "heredoc that starts on the opening line",
+			content: "a { b = trimspace(<<-EOT\n\n\n  c\n\n  EOT\n) }\n",
+		},
+		{
+			name:    "trailing blank line after nested braces",
+			content: "locals {\n  a = { for k, v in var.x : k => {\n    b = v\n    }\n  }\n\n}\n",
+			want:    "locals {\n  a = { for k, v in var.x : k => {\n    b = v\n    }\n  }\n}\n",
+		},
+		{
+			name:    "heredoc keeps its blank lines",
+			content: "resource \"a\" \"b\" {\n\n  c = <<-EOT\n    d {\n\n      e\n\n    }\n  EOT\n}\n",
+			want:    "resource \"a\" \"b\" {\n  c = <<-EOT\n    d {\n\n      e\n\n    }\n  EOT\n}\n",
+		},
+		{
+			name:    "nested block",
+			content: "resource \"a\" \"b\" {\n  c {\n\n    d = 1\n\n  }\n}\n",
+			want:    "resource \"a\" \"b\" {\n  c {\n    d = 1\n  }\n}\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := Config{Rules: map[string]RuleConfig{}}
+			for _, rule := range New(nil).GetAllRules() {
+				cfg.Rules[rule.Name()] = RuleConfig{Enabled: config.BoolPtr(false)}
+			}
+			cfg.Rules["style.no-leading-trailing-blank-lines"] = RuleConfig{Enabled: config.BoolPtr(true)}
+			cfg.Rules["style.blank-line-between-blocks"] = RuleConfig{
+				Enabled: config.BoolPtr(true),
+				Options: map[string]any{"options": tt.options},
+			}
+
+			tmpFile := filepath.Join(t.TempDir(), "main.tf")
+			require.NoError(t, os.WriteFile(tmpFile, []byte(tt.content), 0o644))
+
+			findings, err := New(&cfg).Run(context.Background(), []string{tmpFile})
+			require.NoError(t, err)
+			want := tt.want
+			if want == "" {
+				want = tt.content
+				assert.Empty(t, findings)
+			} else {
+				assert.NotEmpty(t, findings)
+			}
+
+			fixCfg := cfg
+			fixCfg.Fix = true
+			findings, err = New(&fixCfg).Run(context.Background(), []string{tmpFile})
+			require.NoError(t, err)
+			for i := range findings {
+				assert.NotEqual(t, "style.fix-loop", findings[i].Rule, findings[i].Message)
+			}
+			got, err := os.ReadFile(tmpFile)
+			require.NoError(t, err)
+			assert.Equal(t, want, string(got))
+
+			findings, err = New(&cfg).Run(context.Background(), []string{tmpFile})
+			require.NoError(t, err)
+			assert.Empty(t, findings, "fixed file must be clean")
+		})
+	}
+}
+
+// TestLineRules_LeaveHeredocTextAlone covers the opt-in rules that edit single
+// lines, with the check-only consistent-quotes always on. What they look for is
+// layout in HCL but data inside a heredoc.
+func TestLineRules_LeaveHeredocTextAlone(t *testing.T) {
+	const heredoc = "a = <<-EOT\n  // x  \n\n\n  ${var.y}  \n  z = 'q'\n  EOT\n"
+
+	tests := map[string]struct{ layout, fixed string }{
+		"style.comment-syntax":             {"\n// note\n", "\n# note\n"},
+		"style.no-trailing-whitespace":     {"b = 1  \n", "b = 1\n"},
+		"style.no-consecutive-blank-lines": {"\n\n\nb = 1\n", "\nb = 1\n"},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			cfg := Config{Fix: true, Rules: map[string]RuleConfig{"style.consistent-quotes": {Enabled: config.BoolPtr(true)}}}
+			for _, rule := range New(nil).GetAllRules() {
+				if rule.Name() != "style.consistent-quotes" {
+					cfg.Rules[rule.Name()] = RuleConfig{Enabled: config.BoolPtr(rule.Name() == name)}
+				}
+			}
+			run := func(content string) (string, []sdk.Finding) {
+				tmpFile := filepath.Join(t.TempDir(), "main.tf")
+				require.NoError(t, os.WriteFile(tmpFile, []byte(content), 0o644))
+				findings, err := New(&cfg).Run(context.Background(), []string{tmpFile})
+				require.NoError(t, err)
+				got, err := os.ReadFile(tmpFile)
+				require.NoError(t, err)
+				return string(got), findings
+			}
+
+			got, findings := run(heredoc)
+			assert.Equal(t, heredoc, got)
+			assert.Empty(t, findings)
+
+			got, findings = run(heredoc + tt.layout)
+			assert.Equal(t, heredoc+tt.fixed, got)
+			assert.NotEmpty(t, findings)
 		})
 	}
 }

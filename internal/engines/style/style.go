@@ -455,8 +455,8 @@ func (e *Engine) generateDiff(path string, originalContent []byte) (*sdk.Finding
 // pass — an empty slice when no fix ran.
 //
 // Algorithm (in order):
-//  1. For each finding marked Fixable, invoke the originating rule's
-//     Fixer.Fix(ctx, file) and collect every emitted TextEdit. A nil
+//  1. For each rule with a finding marked Fixable, invoke its
+//     Fixer.Fix(ctx, file) once and collect every emitted TextEdit. A nil
 //     FixResult or empty Edits slice contributes no edits; a Fix error
 //     aborts the pass and propagates up.
 //  2. Bounds-check every collected edit (Start >= 0, Start <= End,
@@ -488,14 +488,19 @@ func (e *Engine) applyFixes(ctx *sdk.Context, file *hcl.File, findings []sdk.Fin
 	content := file.Bytes
 
 	var collected []collectedEdit
+	ran := make(map[string]bool)
 	for i := range findings {
-		if !findings[i].Fixable {
+		// A fix covers every finding of its rule, so running it again in the same
+		// pass would only repeat the edits.
+		if !findings[i].Fixable || ran[findings[i].Rule] {
 			continue
 		}
+		ran[findings[i].Rule] = true
 		fixer := e.Fixer(findings[i].Rule)
 		if fixer == nil {
 			continue
 		}
+		ctx.Options = e.getRuleConfig(findings[i].Rule).Options
 		result, err := fixer.Fix(ctx, file)
 		if err != nil {
 			return nil, fmt.Errorf("computing fix for %s: %w", findings[i].Rule, err)
@@ -692,6 +697,12 @@ func (f *fixerForTesting) Check(_ *sdk.Context, _ *hcl.File) ([]sdk.Finding, err
 
 func (f *fixerForTesting) Fix(ctx *sdk.Context, file *hcl.File) (*sdk.FixResult, error) {
 	return f.fixer.Fix(ctx, file)
+}
+
+// RuleOptions returns the options configured for a rule, for callers that invoke
+// its Fixer themselves.
+func (e *Engine) RuleOptions(ruleName string) map[string]any {
+	return e.getRuleConfig(ruleName).Options
 }
 
 // getRuleConfig returns the configuration for a rule

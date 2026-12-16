@@ -372,7 +372,7 @@ Self-tested in `action-test.yml` on Ubuntu, macOS, Windows.
 
 ## Docker
 
-- **Base**: Alpine 3.24.1 (pinned digest)
+- **Base**: Alpine, pinned by version and digest in `Dockerfile`
 - **User**: Non-root `terratidy` user
 - **Health check**: `terratidy version`
 - **Registry**: `ghcr.io/santosr2/terratidy`

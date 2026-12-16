@@ -100,6 +100,7 @@ body:
       options:
         - Homebrew
         - Binary download
+        - mise
         - Go install
         - Docker
         - GitHub Action

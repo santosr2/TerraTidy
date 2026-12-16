@@ -684,6 +684,60 @@ terraform {
 	}
 }
 
+// TestTerragruntBlockOrder_RulesAgree covers the default rule set on Terragrunt
+// files that hold both an include and a terraform block. Whichever block comes
+// first, at most one ordering rule may report, and fix mode must settle on
+// include first instead of moving the two blocks back and forth.
+func TestTerragruntBlockOrder_RulesAgree(t *testing.T) {
+	const (
+		include   = "include \"root\" {\n  path = find_in_parent_folders(\"root.hcl\")\n}\n"
+		terraform = "terraform {\n  source = \"../modules/vpc\"\n}\n"
+	)
+	canonical := include + "\n" + terraform
+
+	tests := []struct {
+		name      string
+		content   string
+		wantRules []string
+	}{
+		{
+			name:      "include first",
+			content:   canonical,
+			wantRules: nil,
+		},
+		{
+			name:      "terraform first",
+			content:   terraform + "\n" + include,
+			wantRules: []string{"style.terragrunt-include-first"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tmpFile := filepath.Join(t.TempDir(), "terragrunt.hcl")
+			require.NoError(t, os.WriteFile(tmpFile, []byte(tt.content), 0o644))
+
+			findings, err := New(nil).Run(context.Background(), []string{tmpFile})
+			require.NoError(t, err)
+			var gotRules []string
+			for i := range findings {
+				gotRules = append(gotRules, findings[i].Rule)
+			}
+			require.Equal(t, tt.wantRules, gotRules)
+
+			_, err = New(&Config{Fix: true}).Run(context.Background(), []string{tmpFile})
+			require.NoError(t, err)
+			fixed, err := os.ReadFile(tmpFile)
+			require.NoError(t, err)
+			assert.Equal(t, canonical, strings.TrimRight(string(fixed), "\n")+"\n")
+
+			findings, err = New(nil).Run(context.Background(), []string{tmpFile})
+			require.NoError(t, err)
+			assert.Empty(t, findings, "fixed file must be clean")
+		})
+	}
+}
+
 func TestNoEmptyBlocksRule(t *testing.T) {
 	tests := []struct {
 		name        string

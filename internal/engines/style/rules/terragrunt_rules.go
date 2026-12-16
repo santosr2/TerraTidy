@@ -2,6 +2,7 @@ package rules
 
 import (
 	"os"
+	"slices"
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
@@ -137,6 +138,17 @@ func (r *TerragruntIncludeFirstRule) Fix(ctx *sdk.Context, _ *hcl.File) (*sdk.Fi
 	}
 
 	return WholeFileEdit(originalContent, file.Bytes()), nil
+}
+
+// isTerragruntBody is cst.IsTerragruntFile for a Check method, which holds the
+// parsed hclsyntax body rather than a CST.
+func isTerragruntBody(body *hclsyntax.Body, path string) bool {
+	if cst.IsTerragruntFile(nil, path) {
+		return true
+	}
+	return slices.ContainsFunc(body.Blocks, func(block *hclsyntax.Block) bool {
+		return block.Type != "terraform" && cst.TerragruntBlockTypes[block.Type]
+	})
 }
 
 // terragruntBlocksAreCanonical reports whether the *cst.Block items in body

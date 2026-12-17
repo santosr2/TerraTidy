@@ -816,7 +816,7 @@ terratidy version --format json-compact
 **Output:**
 
 ```text
-TerraTidy version 0.4.2
+TerraTidy version 0.5.0
   Commit:      abc1234
   Build date:  2025-12-22
   Go version:  go1.27.5

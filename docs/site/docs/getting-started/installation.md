@@ -7,7 +7,7 @@ TerraTidy can be installed in several ways.
 If you have Go installed (1.26+):
 
 ```bash
-go install github.com/santosr2/TerraTidy/cmd/terratidy@v0.4.2
+go install github.com/santosr2/TerraTidy/cmd/terratidy@v0.5.0
 ```
 
 !!! tip "Pin your version"
@@ -70,7 +70,7 @@ Move-Item -Path "terratidy.exe" -Destination "C:\Program Files\TerraTidy\"
 
 ```bash
 # Pin to a specific version (recommended)
-docker pull ghcr.io/santosr2/terratidy:v0.4.2
+docker pull ghcr.io/santosr2/terratidy:v0.5.0
 
 # Or track the most recent stable release
 docker pull ghcr.io/santosr2/terratidy:latest

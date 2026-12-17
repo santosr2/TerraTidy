@@ -49,6 +49,11 @@ func TestCountFixedStyleIssues(t *testing.T) {
 			{Fixable: false},
 			{Fixable: true},
 		}, 2},
+		{"file whose fixes were given up", []sdk.Finding{
+			{File: "a.tf", Fixable: true},
+			{File: "a.tf", Rule: "style.fix-loop"},
+			{File: "b.tf", Fixable: true},
+		}, 1},
 	}
 
 	for _, tt := range tests {
@@ -72,6 +77,8 @@ func TestCountRemainingIssues(t *testing.T) {
 			{Fixable: false},
 			{Fixable: false},
 		}, 2},
+		{"formatted file needs nothing more", []sdk.Finding{{Rule: "fmt.formatted"}}, 0},
+		{"failed file is listed separately", []sdk.Finding{{Rule: "style.parse-error"}}, 0},
 	}
 
 	for _, tt := range tests {
@@ -79,6 +86,16 @@ func TestCountRemainingIssues(t *testing.T) {
 			assert.Equal(t, tt.want, countRemainingIssues(tt.findings))
 		})
 	}
+}
+
+func TestFailedFixes(t *testing.T) {
+	findings := []sdk.Finding{
+		{Rule: "style.fix-loop", File: "a.tf"},
+		{Rule: "style.tags-at-end", File: "b.tf", Severity: sdk.SeverityError},
+		{Rule: "style.parse-error", File: "c.tf"},
+	}
+	assert.Equal(t, []sdk.Finding{findings[0], findings[2]}, failedFixes(findings))
+	assert.Empty(t, failedFixes(nil))
 }
 
 func TestRunFix_ErrorPaths(t *testing.T) {

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/santosr2/TerraTidy/internal/cache"
@@ -489,6 +490,28 @@ func outputResults(findings []sdk.Finding, label string, cfg *config.Config) err
 	}
 
 	return nil
+}
+
+// isFailedFix reports whether a finding means the style engine gave up on a
+// file: it does not parse, or its fixes never settled.
+func isFailedFix(finding sdk.Finding) bool {
+	return finding.Rule == "style.fix-loop" || finding.Rule == "style.parse-error"
+}
+
+// failedFixes returns the findings for which isFailedFix holds.
+func failedFixes(findings []sdk.Finding) []sdk.Finding {
+	var failed []sdk.Finding
+	for _, f := range findings {
+		if isFailedFix(f) {
+			failed = append(failed, f)
+		}
+	}
+	return failed
+}
+
+// hasFixable reports whether the style engine had anything to fix.
+func hasFixable(findings []sdk.Finding) bool {
+	return slices.ContainsFunc(findings, func(f sdk.Finding) bool { return f.Fixable })
 }
 
 // loadConfig loads the configuration from the config file and applies the profile if specified.

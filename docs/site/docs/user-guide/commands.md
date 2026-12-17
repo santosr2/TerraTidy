@@ -50,6 +50,8 @@ All commands use consistent exit codes for scripting and CI/CD:
 
 The `--check` flag on `fmt` and `style` exits with code 1 if any issues are found (findings at or above `severity_threshold`).
 The `check` command exits with code 1 when error-severity findings are present.
+`fix` and `fmt --all` exit with code 1 when they could not process a file: it does not parse, or its
+style fixes never settle (`style.fix-loop`).
 
 **Scripting example:**
 
@@ -476,6 +478,9 @@ terratidy fix
 # Fix only changed files
 terratidy fix --changed
 ```
+
+Files that could not be fixed are listed at the end, and the command exits with code 1. Every other
+file is still fixed.
 
 ## terratidy init
 

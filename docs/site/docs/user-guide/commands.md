@@ -362,8 +362,8 @@ terratidy style [paths...] [flags]
 
 The `--diff` flag works in two modes:
 
-- **Preview mode** (`--diff` alone): Shows what would change without modifying files. The engine
-  applies fixes in memory and generates a unified diff, then restores the original file.
+- **Preview mode** (`--diff` alone): Shows what would change. The engine applies the fixes to a
+  temporary copy and never writes to your files, so read-only files work too.
 - **With `--fix`** (`--fix --diff`): Shows the diff and applies the changes.
 
 ```bash

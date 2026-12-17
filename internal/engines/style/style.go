@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 
@@ -132,8 +133,36 @@ func (e *Engine) Run(ctx context.Context, files []string) ([]sdk.Finding, error)
 // a handful of passes.
 const minFixPasses = 100
 
-// checkFile checks a single file against all enabled rules
+// checkFile checks a single file against all enabled rules. A preview (Diff
+// without Fix) runs its fixes on a copy, so that nothing can leave the user's
+// file modified: not a fix that breaks the syntax, and not an interrupted run.
 func (e *Engine) checkFile(path string) ([]sdk.Finding, error) {
+	if !e.config.Diff || e.config.Fix {
+		return e.runPasses(path, path)
+	}
+
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("reading file: %w", err)
+	}
+	dir, err := os.MkdirTemp("", "terratidy-preview-")
+	if err != nil {
+		return nil, fmt.Errorf("creating preview directory: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+
+	// Same name as the original, because rules look at it.
+	copyPath := filepath.Join(dir, filepath.Base(path))
+	if err := os.WriteFile(copyPath, content, 0o600); err != nil {
+		return nil, fmt.Errorf("copying file for preview: %w", err)
+	}
+	return e.runPasses(path, copyPath)
+}
+
+// runPasses checks the file at path and, in fix and diff mode, applies fixes to
+// workPath until it settles. The two are the same file unless this is a preview.
+// Findings always refer to path.
+func (e *Engine) runPasses(path, workPath string) ([]sdk.Finding, error) {
 	// Create context for rule execution
 	ruleCtx := &sdk.Context{
 		Context: context.Background(),
@@ -142,17 +171,17 @@ func (e *Engine) checkFile(path string) ([]sdk.Finding, error) {
 		File:    path,
 	}
 
-	// Capture the original file mode once. All write paths below (preview
-	// restore and per-pass fix apply) honor it. Falls back to 0o600 if Stat
-	// fails so we still produce a sensibly-permissioned file.
+	// Capture the original file mode once. All write paths below honor it.
+	// Falls back to 0o600 if Stat fails so we still produce a
+	// sensibly-permissioned file.
 	mode := os.FileMode(0o600)
-	if info, err := os.Stat(path); err == nil {
+	if info, err := os.Stat(workPath); err == nil {
 		mode = info.Mode().Perm()
 	}
 
-	// The file as the first pass reads it, before any fix lands. The diff, the
-	// preview restore, and an aborted fix loop all go back to it. It is a copy
-	// because rules, plugins included, get the live bytes through hcl.File.
+	// The file as the first pass reads it, before any fix lands. The diff and an
+	// aborted fix loop go back to it. It is a copy because rules, plugins
+	// included, get the live bytes through hcl.File.
 	var originalContent []byte
 
 	var allFindings []sdk.Finding
@@ -173,7 +202,7 @@ func (e *Engine) checkFile(path string) ([]sdk.Finding, error) {
 
 	for pass := 0; ; pass++ {
 		// Always read fresh content for each pass
-		content, err := os.ReadFile(path)
+		content, err := os.ReadFile(workPath)
 		if err != nil {
 			return nil, fmt.Errorf("reading file: %w", err)
 		}
@@ -236,6 +265,10 @@ func (e *Engine) checkFile(path string) ([]sdk.Finding, error) {
 			passLimit = minFixPasses + len(findings)
 		}
 
+		// From here on rules work on workPath. The first check ran on path, where
+		// rules that look at neighboring files can find them.
+		ruleCtx.File = workPath
+
 		// In fix mode or diff preview mode, apply fixes and potentially loop for another pass
 		// When Diff=true with Fix=false, we still apply fixes to generate preview diff
 		if (e.config.Fix || e.config.Diff) && len(findings) > 0 {
@@ -250,7 +283,7 @@ func (e *Engine) checkFile(path string) ([]sdk.Finding, error) {
 				if len(appliedByPass) < passLimit {
 					continue
 				}
-				if err := e.restoreFile(path, originalContent, mode); err != nil {
+				if err := e.restoreFile(workPath, originalContent, mode); err != nil {
 					return nil, err
 				}
 				return append(allFindings, passLimitFixLoopFinding(path, appliedByPass)), nil
@@ -270,19 +303,7 @@ func (e *Engine) checkFile(path string) ([]sdk.Finding, error) {
 
 	// Generate diff if requested (works in both fix mode and preview mode)
 	if e.config.Diff {
-		// In preview mode (Diff=true, Fix=false), always restore the original content
-		// even if diff generation fails - the preview contract guarantees no file changes
-		if !e.config.Fix {
-			defer func() {
-				// Errors are silent by design: the preview contract prefers
-				// returning the diff finding over surfacing restore failures.
-				// Both calls preserve the captured original mode.
-				_ = os.WriteFile(path, originalContent, mode)
-				_ = os.Chmod(path, mode)
-			}()
-		}
-
-		diffFinding, err := e.generateDiff(path, originalContent)
+		diffFinding, err := e.generateDiff(path, workPath, originalContent)
 		if err != nil {
 			return nil, err
 		}
@@ -414,9 +435,10 @@ func stuckRuleFixLoopFinding(findings []sdk.Finding, path string) *sdk.Finding {
 	}
 }
 
-// generateDiff creates a diff finding comparing original content with the current file.
-func (e *Engine) generateDiff(path string, originalContent []byte) (*sdk.Finding, error) {
-	fixedContent, err := os.ReadFile(path)
+// generateDiff creates a diff finding for path, comparing its original content
+// with the fixed content in workPath.
+func (e *Engine) generateDiff(path, workPath string, originalContent []byte) (*sdk.Finding, error) {
+	fixedContent, err := os.ReadFile(workPath)
 	if err != nil {
 		return nil, fmt.Errorf("reading fixed file for diff: %w", err)
 	}

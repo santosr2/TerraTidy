@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-17
+
+### Breaking Changes
+
+- **cli**: Report files that fix and fmt --all could not fix ([#414](https://github.com/santosr2/TerraTidy/pull/414)) by [@santosr2](https://github.com/santosr2)
+
+### CI/CD
+
+- **release**: Authenticate the cask audit and emit postflight_steps ([#406](https://github.com/santosr2/TerraTidy/pull/406)) by [@santosr2](https://github.com/santosr2)
+
+### Dependencies
+
+- **deps-dev**: Bump @biomejs/biome from 2.6.9 to 2.6.10 in /vscode ([#409](https://github.com/santosr2/TerraTidy/pull/409)) by [@dependabot[bot]](https://github.com/dependabot[bot])
+- **deps**: Bump alpine from 3.24.4 to 3.25.0 ([#408](https://github.com/santosr2/TerraTidy/pull/408)) by [@dependabot[bot]](https://github.com/dependabot[bot])
+
+### Documentation
+
+- Drop the Alpine version from prose ([#416](https://github.com/santosr2/TerraTidy/pull/416)) by [@santosr2](https://github.com/santosr2)
+
+### Fixed
+
+- **style**: Exempt Terragrunt files from terraform-block-first ([#410](https://github.com/santosr2/TerraTidy/pull/410)) by [@santosr2](https://github.com/santosr2)
+- **cst**: Keep moved items on their own line ([#411](https://github.com/santosr2/TerraTidy/pull/411)) by [@santosr2](https://github.com/santosr2)
+- **style**: Stop fix loops that make the file grow ([#412](https://github.com/santosr2/TerraTidy/pull/412)) by [@santosr2](https://github.com/santosr2)
+- **style**: Keep heredoc text and make blank-line fixes converge ([#413](https://github.com/santosr2/TerraTidy/pull/413)) by [@santosr2](https://github.com/santosr2)
+- **style**: Preview fixes on a copy instead of the user's file ([#415](https://github.com/santosr2/TerraTidy/pull/415)) by [@santosr2](https://github.com/santosr2)
+
+
 ## [0.4.2] - 2026-12-09
 
 ### Dependencies
@@ -701,6 +729,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - @santosr2 made their first contribution
 - @goreleaserbot made their first contribution
 
+[0.5.0]: https://github.com/santosr2/TerraTidy/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/santosr2/TerraTidy/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/santosr2/TerraTidy/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/santosr2/TerraTidy/compare/v0.3.0...v0.4.0

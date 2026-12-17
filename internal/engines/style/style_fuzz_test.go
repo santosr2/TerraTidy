@@ -120,7 +120,9 @@ resource "test" "example" {} // inline
 //  2. declare the same attributes and blocks, at every depth, as the input.
 //     Fixes reorder and respace; they never add, drop, or move a declaration
 //     into another block;
-//  3. be a fixed point: running the engine again leaves it unchanged. A run
+//  3. contain the same string and heredoc text, in any order. Blank lines and
+//     braces inside a string are data, not layout;
+//  4. be a fixed point: running the engine again leaves it unchanged. A run
 //     that ends in a style.fix-loop finding is exempt, since the engine gave
 //     up before converging and reported it.
 //
@@ -167,6 +169,33 @@ variable "b" {}
 terraform {
   required_version = ">= 1.0"
 }`))
+
+	// Terragrunt blocks out of order
+	f.Add([]byte(`terraform {
+  source = "../modules/vpc"
+}
+
+dependency "vpc" {
+  config_path = "../vpc"
+}
+
+include "root" {
+  path = find_in_parent_folders("root.hcl")
+}
+`))
+
+	// Blank lines and braces inside a heredoc
+	f.Add([]byte(`resource "aws_instance" "web" {
+
+  user_data = <<-EOT
+    config {
+
+      key = value
+
+    }
+  EOT
+}
+`))
 
 	// Seeds for the opt-in fixers
 	f.Add([]byte("// comment\nresource \"test\" \"a\" {\n  name = \"x\"   \n}\n")) // comment syntax, trailing whitespace
@@ -221,6 +250,10 @@ terraform {
 				slices.Sorted(maps.Keys(want)), slices.Sorted(maps.Keys(got)), data, fixed)
 		}
 
+		if want, got := stringText(data), stringText(fixed); !slices.Equal(want, got) {
+			t.Fatalf("fix changed string text\nwant: %q\ngot:  %q\n--- input ---\n%s\n--- fixed ---\n%s", want, got, data, fixed)
+		}
+
 		if slices.ContainsFunc(findings, func(f sdk.Finding) bool { return f.Rule == "style.fix-loop" }) {
 			return
 		}
@@ -232,6 +265,20 @@ terraform {
 				data, fixed, again)
 		}
 	})
+}
+
+// stringText returns the text of every string and heredoc in content, sorted
+// because fixes may reorder the declarations that hold them.
+func stringText(content []byte) []string {
+	tokens, _ := hclsyntax.LexConfig(content, "test.tf", hcl.InitialPos)
+	var text []string
+	for _, token := range tokens {
+		if token.Type == hclsyntax.TokenQuotedLit || token.Type == hclsyntax.TokenStringLit {
+			text = append(text, string(token.Bytes))
+		}
+	}
+	slices.Sort(text)
+	return text
 }
 
 func readFile(t *testing.T, path string) []byte {

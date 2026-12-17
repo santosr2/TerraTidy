@@ -8,6 +8,12 @@ Complete reference for all style rules enforced by the style engine.
 
 Ensures there is exactly one blank line between top-level blocks.
 
+With comments or attributes between two blocks, the maximum applies to each run of consecutive
+blank lines, so several comment paragraphs separated by single blank lines are fine. When there is
+a `#` or `//` comment, one extra blank line is accepted, for example to divide sections. The minimum
+counts all blank lines between the blocks. Blank lines inside an attribute value or a `/* */` comment are not
+counted and never removed. Negative option values are ignored.
+
 | Property | Value |
 |----------|-------|
 | Rule ID | `style.blank-line-between-blocks` |
@@ -1308,6 +1314,11 @@ When invoked via `terratidy fmt --all` (fix mode), a final HCL format pass runs 
 fixes have been applied, to restore equal-sign alignment that style rewrites can disrupt. See
 the [`--all` workflow](../user-guide/commands.md#terratidy-fmt) section of the commands reference
 for details.
+
+### String and Heredoc Text
+
+Fixes change layout, never values. Blank lines, trailing whitespace, braces and comment markers
+inside a string or heredoc are left as they are, and rules do not report them.
 
 ### Comment Preservation
 

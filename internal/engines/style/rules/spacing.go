@@ -37,84 +37,46 @@ func (r *NoLeadingTrailingBlankLinesRule) Check(ctx *sdk.Context, file *hcl.File
 		return nil, err
 	}
 	lines := splitLines(content)
+	comments := multiLineComments(content)
 
 	// Check each block for leading/trailing blank lines
 	for _, block := range hclFile.Blocks {
-		blockFindings := r.checkBlock(ctx, block, lines)
+		blockFindings := r.checkBlock(ctx, block, lines, comments)
 		findings = append(findings, blockFindings...)
 	}
 
 	return findings, nil
 }
 
-func (r *NoLeadingTrailingBlankLinesRule) checkBlock(ctx *sdk.Context, block *hclsyntax.Block, lines []string) []sdk.Finding {
+func (r *NoLeadingTrailingBlankLinesRule) checkBlock(ctx *sdk.Context, block *hclsyntax.Block, lines []string, comments map[int]int) []sdk.Finding {
 	var findings []sdk.Finding
 
-	startLine := block.Range().Start.Line
-	endLine := block.Range().End.Line
-
-	// Skip if block is a single line or too small
-	if endLine <= startLine+1 {
-		return findings
+	leading, trailing := edgeBlankLines(block, lines, comments)
+	report := func(lineNum int, message string) {
+		findings = append(findings, sdk.Finding{
+			Rule:    r.Name(),
+			Message: message,
+			File:    ctx.File,
+			Location: sdk.Location{
+				Filename:    ctx.File,
+				StartLine:   lineNum,
+				StartColumn: 1,
+				EndLine:     lineNum,
+				EndColumn:   1,
+			},
+			Severity: sdk.SeverityInfo,
+		})
 	}
-
-	// Check for leading blank lines (lines immediately after opening brace)
-	for lineNum := startLine + 1; lineNum < endLine; lineNum++ {
-		if lineNum-1 >= len(lines) {
-			continue
-		}
-		line := lines[lineNum-1]
-		trimmed := trimLeftWhitespace(line)
-
-		if len(trimmed) == 0 {
-			findings = append(findings, sdk.Finding{
-				Rule:    r.Name(),
-				Message: "Leading blank line inside block",
-				File:    ctx.File,
-				Location: sdk.Location{
-					Filename:    ctx.File,
-					StartLine:   lineNum,
-					StartColumn: 1,
-					EndLine:     lineNum,
-					EndColumn:   1,
-				},
-				Severity: sdk.SeverityInfo,
-			})
-		} else {
-			break // Stop at first non-blank line
-		}
+	for _, lineNum := range leading {
+		report(lineNum, "Leading blank line inside block")
 	}
-
-	// Check for trailing blank lines (lines immediately before closing brace)
-	for lineNum := endLine - 1; lineNum > startLine; lineNum-- {
-		if lineNum-1 >= len(lines) {
-			continue
-		}
-		line := lines[lineNum-1]
-		trimmed := trimLeftWhitespace(line)
-
-		if len(trimmed) == 0 {
-			findings = append(findings, sdk.Finding{
-				Rule:    r.Name(),
-				Message: "Trailing blank line inside block",
-				File:    ctx.File,
-				Location: sdk.Location{
-					Filename:    ctx.File,
-					StartLine:   lineNum,
-					StartColumn: 1,
-					EndLine:     lineNum,
-					EndColumn:   1,
-				},
-				Severity: sdk.SeverityInfo,
-			})
-		} else {
-			break // Stop at first non-blank line
-		}
+	for _, lineNum := range trailing {
+		report(lineNum, "Trailing blank line inside block")
 	}
 
 	// Also check nested blocks recursively
 	for _, nested := range block.Body.Blocks {
-		nestedFindings := r.checkBlock(ctx, nested, lines)
+		nestedFindings := r.checkBlock(ctx, nested, lines, comments)
 		findings = append(findings, nestedFindings...)
 	}
 
@@ -143,7 +105,8 @@ func (r *BlankLineBetweenBlocksRule) Description() string {
 	return "Ensures there is exactly one blank line between top-level blocks"
 }
 
-// getBlankLineConfig extracts min_lines and max_lines from config.
+// getBlankLineConfig extracts min_lines and max_lines from config. Negative
+// values have no meaning and leave the default in place.
 func (r *BlankLineBetweenBlocksRule) getBlankLineConfig(config map[string]any) (minLines, maxLines int) {
 	minLines = 1 // Default: at least 1 blank line
 	maxLines = 1 // Default: at most 1 blank line
@@ -157,16 +120,11 @@ func (r *BlankLineBetweenBlocksRule) getBlankLineConfig(config map[string]any) (
 		return minLines, maxLines
 	}
 
-	if v, ok := options["min_lines"].(int); ok {
+	if v, ok := lineCountOption(options["min_lines"]); ok {
 		minLines = v
-	} else if v, ok := options["min_lines"].(float64); ok {
-		minLines = int(v)
 	}
-
-	if v, ok := options["max_lines"].(int); ok {
+	if v, ok := lineCountOption(options["max_lines"]); ok {
 		maxLines = v
-	} else if v, ok := options["max_lines"].(float64); ok {
-		maxLines = int(v)
 	}
 
 	// Ensure min <= max
@@ -175,6 +133,71 @@ func (r *BlankLineBetweenBlocksRule) getBlankLineConfig(config map[string]any) (
 	}
 
 	return minLines, maxLines
+}
+
+// maxLineCountOption caps line counts from the config. Far above any real layout,
+// it keeps a huge value, as in "no limit", from overflowing line arithmetic.
+const maxLineCountOption = 1000
+
+// lineCountOption reads a number of lines from a config value.
+func lineCountOption(value any) (int, bool) {
+	count := -1.0
+	switch v := value.(type) {
+	case int:
+		count = float64(v)
+	case float64:
+		count = v
+	}
+	return int(min(count, maxLineCountOption)), count >= 0
+}
+
+// blockGap is a gap between two top-level blocks with the wrong number of blank
+// lines. Check and Fix both work from it, so they cannot disagree.
+type blockGap struct {
+	next    *hclsyntax.Block
+	after   int   // line after which the missing blank lines belong
+	missing int   // number of blank lines to add
+	excess  []int // blank lines to remove
+}
+
+// findBadGaps returns the gaps with fewer than minLines blank lines in total, or
+// with a run of more than maxLines. One more is accepted in a gap that holds a
+// comment, because two blank lines above a comment commonly divide sections.
+func findBadGaps(body *hclsyntax.Body, content []byte, minLines, maxLines int) []blockGap {
+	lines := splitLines(content)
+	comments := multiLineComments(content)
+
+	var gaps []blockGap
+	for i := 0; i < len(body.Blocks)-1; i++ {
+		gap := blockGap{next: body.Blocks[i+1], after: body.Blocks[i].Range().End.Line}
+		for comments[gap.after] > 0 {
+			gap.after = comments[gap.after]
+		}
+
+		startLine := gap.next.Range().Start.Line
+		accepted := maxLines
+		if hasCommentBetween(lines, gap.after, startLine) {
+			accepted++
+		}
+
+		blankLines := 0
+		for _, run := range blankRunsBetween(lines, gap.after, startLine, body.Attributes, comments) {
+			length := run.end - run.start + 1
+			blankLines += length
+			if length <= accepted {
+				continue
+			}
+			for lineNum := run.start + maxLines; lineNum <= run.end; lineNum++ {
+				gap.excess = append(gap.excess, lineNum)
+			}
+		}
+		gap.missing = max(0, minLines-blankLines)
+
+		if gap.missing > 0 || len(gap.excess) > 0 {
+			gaps = append(gaps, gap)
+		}
+	}
+	return gaps
 }
 
 // Check examines the file for blank line violations between blocks.
@@ -186,61 +209,32 @@ func (r *BlankLineBetweenBlocksRule) Check(ctx *sdk.Context, file *hcl.File) ([]
 		return findings, nil
 	}
 
-	// Get configuration
-	minLines, maxLines := r.getBlankLineConfig(ctx.Options)
-
-	// Read file content to check for comments and blank lines
 	content, err := os.ReadFile(ctx.File)
 	if err != nil {
 		return nil, err
 	}
-	lines := splitLines(content)
 
-	blocks := hclFile.Blocks
-	for i := 0; i < len(blocks)-1; i++ {
-		currentBlock := blocks[i]
-		nextBlock := blocks[i+1]
-
-		endLine := currentBlock.Range().End.Line
-		startLine := nextBlock.Range().Start.Line
-
-		// Count actual blank lines (excluding comments) between blocks
-		blankLines := countBlankLinesBetween(lines, endLine, startLine)
-
-		// Check if there's a comment between blocks
-		hasComment := hasCommentBetween(lines, endLine, startLine)
-
-		// Adjust max allowed blank lines when there's a comment
-		effectiveMax := maxLines
-		if hasComment {
-			effectiveMax = maxLines + 1 // Allow 1 extra blank line for comments
+	minLines, maxLines := r.getBlankLineConfig(ctx.Options)
+	for _, gap := range findBadGaps(hclFile, content, minLines, maxLines) {
+		message := "Missing blank line between blocks"
+		if gap.missing == 0 {
+			message = "Too many blank lines between blocks (should be exactly 1)"
 		}
-
-		if blankLines < minLines {
-			findings = append(findings, sdk.Finding{
-				Rule:     r.Name(),
-				Message:  "Missing blank line between blocks",
-				File:     ctx.File,
-				Location: sdk.LocationFromRange(nextBlock.Range()),
-				Severity: sdk.SeverityWarning,
-			})
-		} else if blankLines > effectiveMax {
-			findings = append(findings, sdk.Finding{
-				Rule:     r.Name(),
-				Message:  "Too many blank lines between blocks (should be exactly 1)",
-				File:     ctx.File,
-				Location: sdk.LocationFromRange(nextBlock.Range()),
-				Severity: sdk.SeverityWarning,
-			})
-		}
+		findings = append(findings, sdk.Finding{
+			Rule:     r.Name(),
+			Message:  message,
+			File:     ctx.File,
+			Location: sdk.LocationFromRange(gap.next.Range()),
+			Severity: sdk.SeverityWarning,
+		})
 	}
 
 	return findings, nil
 }
 
-// fixContent fixes blank line issues in the provided content.
-func (r *BlankLineBetweenBlocksRule) fixContent(content []byte, filePath string) ([]byte, error) {
-	// Parse to get block positions
+// fixContent adds the missing blank lines between blocks and removes the excess
+// ones.
+func (r *BlankLineBetweenBlocksRule) fixContent(content []byte, filePath string, minLines, maxLines int) ([]byte, error) {
 	syntaxFile, diags := hclsyntax.ParseConfig(content, filePath, hcl.InitialPos)
 	if diags.HasErrors() {
 		return nil, diags
@@ -251,79 +245,28 @@ func (r *BlankLineBetweenBlocksRule) fixContent(content []byte, filePath string)
 		return content, nil
 	}
 
-	// Get original lines
-	lines := splitLines(content)
-
-	// Build a map of line numbers that need adjustments
-	type lineAdjustment struct {
-		afterLine int
-		action    string // "add" or "remove"
-	}
-	var adjustments []lineAdjustment
-
-	blocks := hclFile.Blocks
-	for i := 0; i < len(blocks)-1; i++ {
-		currentBlock := blocks[i]
-		nextBlock := blocks[i+1]
-
-		endLine := currentBlock.Range().End.Line
-		startLine := nextBlock.Range().Start.Line
-
-		// Count actual blank lines between blocks
-		blankLines := countBlankLinesBetween(lines, endLine, startLine)
-
-		if blankLines < 1 {
-			adjustments = append(adjustments, lineAdjustment{
-				afterLine: endLine,
-				action:    "add",
-			})
-		} else if blankLines > 1 {
-			adjustments = append(adjustments, lineAdjustment{
-				afterLine: endLine,
-				action:    "remove",
-			})
-		}
-	}
-
-	if len(adjustments) == 0 {
+	gaps := findBadGaps(hclFile, content, minLines, maxLines)
+	if len(gaps) == 0 {
 		return content, nil
 	}
-
-	// Apply adjustments
-	var result []string
-	lineNum := 1
-	for lineNum <= len(lines) {
-		line := lines[lineNum-1]
-		result = append(result, line)
-
-		// Check for adjustments at this line
-		for _, adj := range adjustments {
-			if adj.afterLine == lineNum {
-				if adj.action == "add" {
-					result = append(result, "")
-				} else if adj.action == "remove" {
-					blankKept := false
-					// Use separate index to avoid mutating outer loop counter
-					skipIdx := lineNum
-					for skipIdx < len(lines) {
-						nextLine := lines[skipIdx]
-						trimmed := trimLeftWhitespace(nextLine)
-						if len(trimmed) > 0 {
-							break
-						}
-						if !blankKept {
-							result = append(result, "")
-							blankKept = true
-						}
-						skipIdx++
-					}
-					// Advance outer loop to skip processed blank lines
-					lineNum = skipIdx
-				}
-			}
+	addAfter := make(map[int]int)
+	remove := make(map[int]bool)
+	for _, gap := range gaps {
+		addAfter[gap.after] = gap.missing
+		for _, lineNum := range gap.excess {
+			remove[lineNum] = true
 		}
+	}
 
-		lineNum++
+	var result []string
+	for i, line := range splitLines(content) {
+		if remove[i+1] {
+			continue
+		}
+		result = append(result, line)
+		for range addAfter[i+1] {
+			result = append(result, "")
+		}
 	}
 
 	return []byte(strings.Join(result, "\n") + "\n"), nil
@@ -335,7 +278,8 @@ func (r *BlankLineBetweenBlocksRule) Fix(ctx *sdk.Context, _ *hcl.File) (*sdk.Fi
 	if err != nil {
 		return nil, err
 	}
-	newContent, err := r.fixContent(content, ctx.File)
+	minLines, maxLines := r.getBlankLineConfig(ctx.Options)
+	newContent, err := r.fixContent(content, ctx.File, minLines, maxLines)
 	if err != nil {
 		return nil, err
 	}

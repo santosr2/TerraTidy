@@ -1223,7 +1223,7 @@ func (s *Server) buildFixerEdits(styleEng *style.Engine, parsedFile *hcl.File, c
 	}
 	ctx := &sdk.Context{
 		Context: context.Background(),
-		Options: make(map[string]any),
+		Options: styleEng.RuleOptions(ruleCode),
 		WorkDir: s.workspaceRoot,
 		File:    ctxFile,
 	}

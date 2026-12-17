@@ -820,3 +820,28 @@ func TestCheckFile_FixLoopGuard_AllowsOneFixPerPass(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, markers, strings.Count(string(got), "DONE"))
 }
+
+// countingFixer counts how often its Fix runs.
+type countingFixer struct {
+	stubReplaceRule
+	calls int
+}
+
+func (r *countingFixer) Fix(ctx *sdk.Context, file *hcl.File) (*sdk.FixResult, error) {
+	r.calls++
+	return r.stubReplaceRule.Fix(ctx, file)
+}
+
+// TestApplyFixes_RunsEachFixOncePerPass guards against running a fix for every
+// finding of its rule. Most fixes rewrite the whole file, so that makes the cost
+// grow with the square of the number of findings.
+func TestApplyFixes_RunsEachFixOncePerPass(t *testing.T) {
+	const markers = 5
+	tmpFile := filepath.Join(t.TempDir(), "main.tf")
+	require.NoError(t, os.WriteFile(tmpFile, []byte(strings.Repeat("# TODO_A\n", markers)), 0o644))
+
+	fixer := &countingFixer{stubReplaceRule: stubReplaceRule{name: "test.counting", from: "TODO_A", to: "DONE"}}
+	_, err := New(&Config{Fix: true}, fixer).Run(context.Background(), []string{tmpFile})
+	require.NoError(t, err)
+	assert.Equal(t, markers, fixer.calls, "one pass repairs one marker, so one call per pass")
+}
